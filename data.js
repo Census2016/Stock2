@@ -1,4 +1,4 @@
-// data.js - State, Storage, Presets & 3-Tier Canadian + Safe US Lookup
+// data.js - State, Storage, Presets & Multi-Provider (FMP -> Alpha Vantage -> Yahoo Finance) Lookup
 
 export const STORAGE_WATCHLIST = 'bw_tri_watchlist_v4';
 export const STORAGE_ACTIVE = 'bw_tri_active_v4';
@@ -83,10 +83,9 @@ export const PRESETS = {
   }
 };
 
-// Dual-listed TSX -> US ticker overrides where US symbol differs from Canadian root
 const DUAL_LISTED_US_MAP = {
-  T: 'TU',        // TELUS Corp
-  'RCI.B': 'RCI', // Rogers Communications
+  T: 'TU',
+  'RCI.B': 'RCI',
   'BIP.UN': 'BIP',
   'BEP.UN': 'BEP',
   'BBU.UN': 'BBU',
@@ -192,31 +191,14 @@ export function replaceWatchlist(newList) {
   return watchlist.length;
 }
 
-// Text-first safe JSON fetcher to prevent SyntaxError on plain-text or HTML error responses
-async function safeFetchJson(url, fallback = null) {
-  try {
-    const res = await fetch(url);
-    const text = await res.text();
-    if (!text) return fallback;
-    const trimmed = text.trim();
-    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
-      return { __plainTextError: trimmed.slice(0, 140), __status: res.status };
-    }
-    const parsed = JSON.parse(trimmed);
-    if (!res.ok && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return { ...parsed, __status: res.status };
-    }
-    return parsed;
-  } catch {
-    return fallback;
-  }
-}
-
 export async function fetchLiveFxRate() {
-  const data = await safeFetchJson('https://api.frankfurter.app/latest?from=USD&to=CAD');
-  if (data && data.rates && data.rates.CAD) {
-    return Number(data.rates.CAD);
-  }
+  try {
+    const res = await fetch('https://api.frankfurter.app/latest?from=USD&to=CAD');
+    const data = await res.json();
+    if (data && data.rates && data.rates.CAD) {
+      return Number(data.rates.CAD);
+    }
+  } catch {}
   return state.fxRate || 1.4150;
 }
 
@@ -247,23 +229,23 @@ function normalizeTicker(rawSymbol) {
   }
 
   const rootTicker = sym.replace(/\.(TO|V)$/, '');
-  const avSymbol = isVenture ? `${rootTicker}.TRV` : `${rootTicker}.TRT`;
+  const avSymbol = isCanadian ? (isVenture ? `${rootTicker}.TRV` : `${rootTicker}.TRT`) : sym;
   const usSymbol = DUAL_LISTED_US_MAP[rootTicker] || rootTicker;
 
   return { normalizedSymbol: sym, rootTicker, avSymbol, usSymbol, isCanadian };
 }
 
-function resetTickerStateIfNew(cleanDisplay, presetKey, fallbackName, defaultCurrency = 'CAD') {
+function resetStateIfNew(cleanDisplay, presetKey, defaultCurr = 'USD', fallbackName = '') {
   const isSameTicker = state.symbol.toUpperCase() === cleanDisplay;
-  if (!isSameTicker && PRESETS[presetKey]) {
+  if (!isSameTicker && presetKey && PRESETS[presetKey]) {
     state = clone(PRESETS[presetKey]);
   } else if (!isSameTicker) {
     state = {
       ...clone(PRESETS['TSE:T']),
       symbol: cleanDisplay,
       name: fallbackName || cleanDisplay,
-      tradingCurrency: defaultCurrency,
-      reportingCurrency: defaultCurrency,
+      tradingCurrency: defaultCurr,
+      reportingCurrency: defaultCurr,
       eps: 0,
       forwardEps: 0,
       fcfPerShare: 0,
@@ -278,8 +260,44 @@ function resetTickerStateIfNew(cleanDisplay, presetKey, fallbackName, defaultCur
   }
 }
 
-// TIER 1: Alpha Vantage TSX (.TRT / .TRV)
-async function fetchCanadianFromAlphaVantage(rawSymbol, avSymbol, { quoteOnly = false } = {}) {
+async function safeFetchJson(url) {
+  try {
+    const res = await fetch(url);
+    const text = await res.text();
+    if (!text) return null;
+    const trimmed = text.trim();
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+      return { _rawText: trimmed, _status: res.status };
+    }
+    return JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchJsonWithCorsFallback(targetUrl) {
+  const proxies = [
+    (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+    (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`,
+    (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`
+  ];
+
+  for (const buildProxy of proxies) {
+    try {
+      const res = await fetch(buildProxy(targetUrl));
+      if (!res.ok) continue;
+      const text = await res.text();
+      if (!text || text.trim().startsWith('<')) continue;
+      return JSON.parse(text);
+    } catch {
+      // Try next proxy
+    }
+  }
+  return null;
+}
+
+// Alpha Vantage Lookup (Supports both US and Canadian .TRT/.TRV)
+async function fetchFromAlphaVantage(displaySymbol, avSymbol, isCanadian, { quoteOnly = false } = {}) {
   const avKey = getAvKey();
   if (!avKey) return null;
 
@@ -295,16 +313,15 @@ async function fetchCanadianFromAlphaVantage(rawSymbol, avSymbol, { quoteOnly = 
     return null;
   }
 
-  const cleanDisplay = rawSymbol.trim().toUpperCase();
   const root = avSymbol.replace(/\.(TRT|TRV)$/, '');
-  const presetKey = cleanDisplay.startsWith('TSE:') ? cleanDisplay : `TSE:${root}`;
+  const presetKey = isCanadian ? (displaySymbol.startsWith('TSE:') ? displaySymbol : `TSE:${root}`) : null;
 
-  resetTickerStateIfNew(cleanDisplay, presetKey, avSymbol, 'CAD');
-  state.symbol = cleanDisplay;
+  resetStateIfNew(displaySymbol, presetKey, isCanadian ? 'CAD' : 'USD', avSymbol);
+  state.symbol = displaySymbol;
   state.price = livePrice;
-  state.tradingCurrency = 'CAD';
+  state.tradingCurrency = isCanadian ? 'CAD' : 'USD';
 
-  let hasFundamentals = Boolean(PRESETS[presetKey]);
+  let hasFundamentals = Boolean(presetKey && PRESETS[presetKey]);
 
   if (!quoteOnly) {
     const ov = await safeFetchJson(`${base}?function=OVERVIEW&symbol=${encSym}&apikey=${encKey}`);
@@ -346,7 +363,7 @@ async function fetchCanadianFromAlphaVantage(rawSymbol, avSymbol, { quoteOnly = 
   }
 
   state.manualMultiplesTarget = null;
-  state.dataSource = 'AV TSX Live';
+  state.dataSource = isCanadian ? 'AV TSX Live' : 'AV Live';
   persistActive();
 
   return {
@@ -356,24 +373,8 @@ async function fetchCanadianFromAlphaVantage(rawSymbol, avSymbol, { quoteOnly = 
   };
 }
 
-async function fetchJsonWithCorsFallback(targetUrl) {
-  const proxies = [
-    (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
-    (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`,
-    (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`
-  ];
-
-  for (const buildProxy of proxies) {
-    const parsed = await safeFetchJson(buildProxy(targetUrl));
-    if (parsed && !parsed.__plainTextError) {
-      return parsed;
-    }
-  }
-  return null;
-}
-
-// TIER 2 (and US fallback): Yahoo Finance via CORS Proxies
-async function fetchFromYahoo(rawSymbol, yahooSymbol, { quoteOnly = false, isCanadian = true } = {}) {
+// Universal Yahoo Finance Lookup (Supports US, Canadian .TO/.V, and International tickers)
+async function fetchFromYahoo(displaySymbol, yahooSymbol, isCanadian, { quoteOnly = false } = {}) {
   const chartUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=5d`;
   const chartJson = await fetchJsonWithCorsFallback(chartUrl);
   const meta = chartJson?.chart?.result?.[0]?.meta;
@@ -383,21 +384,18 @@ async function fetchFromYahoo(rawSymbol, yahooSymbol, { quoteOnly = false, isCan
     return null;
   }
 
-  const cleanDisplay = rawSymbol.trim().toUpperCase();
   const presetKey = isCanadian
-    ? (cleanDisplay.startsWith('TSE:') ? cleanDisplay : `TSE:${yahooSymbol.replace(/\.(TO|V)$/, '')}`)
-    : cleanDisplay;
-  const defaultCurr = isCanadian ? 'CAD' : 'USD';
+    ? (displaySymbol.startsWith('TSE:') ? displaySymbol : `TSE:${yahooSymbol.replace(/\.(TO|V)$/, '')}`)
+    : null;
+  const detectedCurr = (meta?.currency || (isCanadian ? 'CAD' : 'USD')).toUpperCase();
 
-  resetTickerStateIfNew(cleanDisplay, presetKey, meta?.shortName || meta?.longName || yahooSymbol, defaultCurr);
-  state.symbol = cleanDisplay;
+  resetStateIfNew(displaySymbol, presetKey, detectedCurr, meta?.shortName || meta?.longName || yahooSymbol);
+  state.symbol = displaySymbol;
   state.price = livePrice;
-  if (meta?.currency) {
-    state.tradingCurrency = meta.currency.toUpperCase();
-    state.reportingCurrency = meta.currency.toUpperCase();
-  }
+  state.tradingCurrency = detectedCurr;
+  state.reportingCurrency = detectedCurr;
 
-  let hasFundamentals = Boolean(PRESETS[presetKey]);
+  let hasFundamentals = Boolean(presetKey && PRESETS[presetKey]);
 
   if (!quoteOnly) {
     const modules = 'price,summaryDetail,defaultKeyStatistics,financialData';
@@ -420,7 +418,7 @@ async function fetchFromYahoo(rawSymbol, yahooSymbol, { quoteOnly = false, isCan
         state.name = pr.longName || pr.shortName;
       }
 
-      const finCurr = (fd.financialCurrency || sd.currency || defaultCurr).toUpperCase();
+      const finCurr = (fd.financialCurrency || sd.currency || detectedCurr).toUpperCase();
       state.reportingCurrency = finCurr;
 
       const eps = rawNum(ks.trailingEps);
@@ -463,18 +461,16 @@ async function fetchFromYahoo(rawSymbol, yahooSymbol, { quoteOnly = false, isCan
   };
 }
 
-// Core FMP Fetcher (used for US tickers & Tier 3 Dual-Listed Canadian fallback)
+// Core FMP Fetcher (Returns null on Premium/Whitelist/Rate-limit errors so fallback can run)
 async function executeFmpFetch(displaySymbol, fmpSymbol, { quoteOnly = false, convertUsToCad = false } = {}) {
   const apiKey = getApiKey();
-  if (!apiKey) {
-    throw new Error('Missing FMP API Key. Open Settings to add your key.');
-  }
+  if (!apiKey) return null;
 
   const encSym = encodeURIComponent(fmpSymbol);
   const encKey = encodeURIComponent(apiKey);
   const base = 'https://financialmodelingprep.com/stable';
 
-  const quotePromise = safeFetchJson(`${base}/quote?symbol=${encSym}&apikey=${encKey}`, []);
+  const quotePromise = safeFetchJson(`${base}/quote?symbol=${encSym}&apikey=${encKey}`);
   const fxPromise = convertUsToCad ? fetchLiveFxRate() : Promise.resolve(1);
 
   let profilePromise = Promise.resolve([]);
@@ -482,9 +478,9 @@ async function executeFmpFetch(displaySymbol, fmpSymbol, { quoteOnly = false, co
   let ratiosPromise = Promise.resolve([]);
 
   if (!quoteOnly) {
-    profilePromise = safeFetchJson(`${base}/profile?symbol=${encSym}&apikey=${encKey}`, []);
-    metricsPromise = safeFetchJson(`${base}/key-metrics-ttm?symbol=${encSym}&apikey=${encKey}`, []);
-    ratiosPromise = safeFetchJson(`${base}/ratios-ttm?symbol=${encSym}&apikey=${encKey}`, []);
+    profilePromise = safeFetchJson(`${base}/profile?symbol=${encSym}&apikey=${encKey}`);
+    metricsPromise = safeFetchJson(`${base}/key-metrics-ttm?symbol=${encSym}&apikey=${encKey}`);
+    ratiosPromise = safeFetchJson(`${base}/ratios-ttm?symbol=${encSym}&apikey=${encKey}`);
   }
 
   const [quoteRes, fxRate, profileRes, metricsRes, ratiosRes] = await Promise.all([
@@ -495,19 +491,13 @@ async function executeFmpFetch(displaySymbol, fmpSymbol, { quoteOnly = false, co
     ratiosPromise
   ]);
 
-  const errMsg =
-    quoteRes?.['Error Message'] ||
-    quoteRes?.__plainTextError ||
-    profileRes?.['Error Message'] ||
-    metricsRes?.['Error Message'];
-
-  if (errMsg) {
-    throw new Error(errMsg);
+  if (!quoteRes || quoteRes._rawText || quoteRes['Error Message']) {
+    return null;
   }
 
   const q = Array.isArray(quoteRes) ? quoteRes[0] : null;
   if (!q || !q.price) {
-    throw new Error(`No FMP quote found for ${displaySymbol}`);
+    return null;
   }
 
   const p = Array.isArray(profileRes) ? profileRes[0] || {} : {};
@@ -519,9 +509,8 @@ async function executeFmpFetch(displaySymbol, fmpSymbol, { quoteOnly = false, co
     return val !== null && val !== undefined && !isNaN(parsed) && isFinite(parsed) ? parsed : null;
   };
 
-  const cleanDisplay = displaySymbol.trim().toUpperCase();
-  resetTickerStateIfNew(cleanDisplay, cleanDisplay, p.companyName || q.name || cleanDisplay, convertUsToCad ? 'CAD' : 'USD');
-  state.symbol = cleanDisplay;
+  resetStateIfNew(displaySymbol, null, convertUsToCad ? 'CAD' : 'USD', p.companyName || q.name || displaySymbol);
+  state.symbol = displaySymbol;
 
   if (convertUsToCad) {
     state.fxRate = fxRate;
@@ -599,26 +588,47 @@ export async function fetchFromFmp(rawSymbol, { quoteOnly = false } = {}) {
   const displaySymbol = rawSymbol.trim().toUpperCase();
 
   if (isCanadian) {
-    // Tier 1: Alpha Vantage TSX (.TRT / .TRV) if API key is present
-    const avResult = await fetchCanadianFromAlphaVantage(displaySymbol, avSymbol, { quoteOnly });
+    // 1. Alpha Vantage TSX (.TRT / .TRV)
+    const avResult = await fetchFromAlphaVantage(displaySymbol, avSymbol, true, { quoteOnly });
     if (avResult) return avResult;
 
-    // Tier 2: Yahoo Finance TSX (.TO / .V) via multi-proxy fallback
-    const yahooResult = await fetchFromYahoo(displaySymbol, normalizedSymbol, { quoteOnly, isCanadian: true });
+    // 2. Yahoo Finance TSX (.TO / .V)
+    const yahooResult = await fetchFromYahoo(displaySymbol, normalizedSymbol, true, { quoteOnly });
     if (yahooResult) return yahooResult;
 
-    // Tier 3: FMP Dual-Listed US ticker converted to CAD (e.g. ENB.TO -> ENB in USD * fxRate)
-    return await executeFmpFetch(displaySymbol, usSymbol, { quoteOnly, convertUsToCad: true });
+    // 3. FMP Dual-Listed US ticker converted to CAD
+    const fmpCadResult = await executeFmpFetch(displaySymbol, usSymbol, { quoteOnly, convertUsToCad: true });
+    if (fmpCadResult) return fmpCadResult;
+
+    // 4. Yahoo Finance Dual-Listed US ticker converted to CAD
+    const yahooUsResult = await fetchFromYahoo(displaySymbol, usSymbol, false, { quoteOnly });
+    if (yahooUsResult) {
+      const fx = await fetchLiveFxRate();
+      state.fxRate = fx;
+      state.tradingCurrency = 'CAD';
+      state.price = Number((state.price * fx).toFixed(2));
+      state.dataSource = 'Yahoo (US→CAD)';
+      persistActive();
+      return { symbol: state.symbol, price: state.price, hasFundamentals: yahooUsResult.hasFundamentals };
+    }
+
+    throw new Error(`No live quote found for ${displaySymbol}`);
   }
 
-  // US Tickers: Try FMP first, then gracefully fall back to Yahoo Finance if FMP errors or hits rate limits
-  try {
-    return await executeFmpFetch(displaySymbol, normalizedSymbol, { quoteOnly, convertUsToCad: false });
-  } catch (fmpErr) {
-    const yahooUs = await fetchFromYahoo(displaySymbol, normalizedSymbol, { quoteOnly, isCanadian: false });
-    if (yahooUs) return yahooUs;
-    throw fmpErr;
-  }
+  // US & International Tickers:
+  // 1. FMP Live
+  const fmpResult = await executeFmpFetch(displaySymbol, normalizedSymbol, { quoteOnly, convertUsToCad: false });
+  if (fmpResult) return fmpResult;
+
+  // 2. Alpha Vantage US
+  const avUsResult = await fetchFromAlphaVantage(displaySymbol, normalizedSymbol, false, { quoteOnly });
+  if (avUsResult) return avUsResult;
+
+  // 3. Yahoo Finance Universal Fallback (handles FLUT and non-whitelisted FMP symbols)
+  const yahooUsResult = await fetchFromYahoo(displaySymbol, normalizedSymbol, false, { quoteOnly });
+  if (yahooUsResult) return yahooUsResult;
+
+  throw new Error(`No live quote found for ${displaySymbol}`);
 }
 
 export function parsePastedFinancialText(rawText) {
