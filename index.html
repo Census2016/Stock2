@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>BlueWave Valuation</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="style.css?v=2" />
+  <link rel="stylesheet" href="style.css?v=3" />
 </head>
 <body>
   <div class="app-shell">
@@ -33,7 +33,7 @@
           </svg>
           Watchlist
         </button>
-        <button type="button" id="open-settings-btn" class="pill-btn icon-only" aria-label="Settings & Lookup">
+        <button type="button" id="open-settings-btn" class="pill-btn icon-only" aria-label="Ticker Lookup & Settings">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -48,17 +48,21 @@
         <div class="ticker-row">
           <h1 id="hero-symbol" class="hero-symbol">TSE: T</h1>
           <button type="button" id="edit-symbol-btn" class="mini-edit-btn" title="Switch Ticker">Edit</button>
+          <button type="button" id="refresh-live-btn" class="mini-edit-btn" title="Fetch Live Alpha Vantage Data">↻ Live</button>
         </div>
         <div id="hero-name" class="hero-name">TELUS Corp</div>
-        <div id="hero-metrics-line" class="hero-metrics-line">P/E 15.2 • Fwd 13.8 • Div Yield 7.1%</div>
+        <div id="hero-metrics-line" class="hero-metrics-line">P/E 14.3 • Fwd 13.0 • Div Yield 5.1%</div>
       </div>
       <div class="hero-right">
         <div class="hero-price-wrap">
           <span class="price-dollar">$</span>
-          <input type="number" id="hero-price-input" class="hero-price-input" step="0.01" value="21.40" aria-label="Current Price" />
+          <input type="number" id="hero-price-input" class="hero-price-input" step="0.01" value="14.83" aria-label="Current Price" />
           <span id="hero-currency" class="hero-currency">CAD</span>
         </div>
-        <div id="hero-upside-pill" class="upside-pill">+18.7% Upside</div>
+        <div class="hero-badges-row" style="display:flex;align-items:center;gap:6px;margin-top:6px;">
+          <span id="data-source-badge" class="source-badge" style="font-size:0.7rem;padding:3px 7px;border-radius:999px;background:rgba(148,163,184,0.16);color:#cbd5e1;border:1px solid rgba(148,163,184,0.3);">Preset</span>
+          <div id="hero-upside-pill" class="upside-pill" style="margin-top:0;">+15.0% Upside</div>
+        </div>
       </div>
     </section>
 
@@ -73,11 +77,11 @@
         <div class="ruler-labels-top">
           <div id="top-lbl-buy" class="ruler-callout" style="left: 42%;">
             <span class="rc-title">Buy Limit</span>
-            <span id="val-top-buy" class="rc-val">$21.60</span>
+            <span id="val-top-buy" class="rc-val">$15.35</span>
           </div>
           <div id="top-lbl-current" class="ruler-callout" style="left: 60%;">
             <span class="rc-title">Current</span>
-            <span id="val-top-current" class="rc-val">$21.40</span>
+            <span id="val-top-current" class="rc-val">$14.83</span>
           </div>
         </div>
 
@@ -96,19 +100,19 @@
         <div class="ruler-labels-bottom">
           <div id="bot-lbl-floor" class="ruler-callout" style="left: 14%;">
             <span class="rc-title floor-txt">Floor</span>
-            <span id="val-bot-floor" class="rc-val">$18.20</span>
+            <span id="val-bot-floor" class="rc-val">$11.54</span>
           </div>
           <div id="bot-lbl-buy" class="ruler-callout" style="left: 42%;">
             <span class="rc-title buy-txt">Buy Limit</span>
-            <span id="val-bot-buy" class="rc-val">$21.60</span>
+            <span id="val-bot-buy" class="rc-val">$15.35</span>
           </div>
           <div id="bot-lbl-current" class="ruler-callout" style="left: 60%;">
             <span class="rc-title current-txt">Current</span>
-            <span id="val-bot-current" class="rc-val">$21.40</span>
+            <span id="val-bot-current" class="rc-val">$14.83</span>
           </div>
           <div id="bot-lbl-intrinsic" class="ruler-callout" style="left: 86%;">
             <span class="rc-title intrinsic-txt">Intrinsic</span>
-            <span id="val-bot-intrinsic" class="rc-val">$25.40</span>
+            <span id="val-bot-intrinsic" class="rc-val">$17.05</span>
           </div>
         </div>
       </div>
@@ -135,7 +139,7 @@
         <div class="tri-col">
           <span class="tri-badge">1</span>
           <div class="tri-heading">Multiples<br/>Mean</div>
-          <div id="tri-multiples-val" class="tri-big-val">$25.80</div>
+          <div id="tri-multiples-val" class="tri-big-val">$17.65</div>
           <div id="tri-multiples-sub" class="tri-sub">EV/EBITDA • P/E • P/CF</div>
         </div>
 
@@ -144,7 +148,7 @@
           <span class="tri-badge">2</span>
           <div class="tri-heading">Reverse DCF</div>
           <div class="tri-sub-label">Implied Growth</div>
-          <div id="tri-rdcf-val" class="tri-mid-val">3.4% vs 5.1% Est</div>
+          <div id="tri-rdcf-val" class="tri-mid-val">1.8% vs 4.5% Est</div>
           <div id="tri-rdcf-sub" class="tri-sub">8.5% WACC • 5Y FCF</div>
         </div>
 
@@ -152,8 +156,8 @@
         <div class="tri-col">
           <span class="tri-badge">3</span>
           <div class="tri-heading">Yield Floor</div>
-          <div id="tri-yield-val" class="tri-big-val">$19.50</div>
-          <div id="tri-yield-sub" class="tri-sub">at 7.8% Peak Yield</div>
+          <div id="tri-yield-val" class="tri-big-val">$11.54</div>
+          <div id="tri-yield-sub" class="tri-sub">at 6.5% Peak Yield</div>
         </div>
       </div>
     </section>
@@ -172,28 +176,27 @@
         <div class="slider-box">
           <div class="slider-top">
             <span class="slider-lbl">EPS Growth (5Y)</span>
-            <span id="slider-growth-val" class="slider-num">5.1%</span>
+            <span id="slider-growth-val" class="slider-num">4.5%</span>
           </div>
-          <input type="range" id="slider-growth" class="bw-slider" min="-5" max="20" step="0.5" value="5.1" />
+          <input type="range" id="slider-growth" class="bw-slider" min="-5" max="20" step="0.5" value="4.5" />
         </div>
 
         <div class="slider-box">
           <div class="slider-top">
             <span class="slider-lbl">Terminal Multiple</span>
-            <span id="slider-mult-val" class="slider-num">16.5x</span>
+            <span id="slider-mult-val" class="slider-num">15.5x</span>
           </div>
-          <input type="range" id="slider-mult" class="bw-slider" min="8" max="28" step="0.5" value="16.5" />
+          <input type="range" id="slider-mult" class="bw-slider" min="8" max="28" step="0.5" value="15.5" />
         </div>
       </div>
 
       <!-- Expandable Fundamentals Drawer Trigger -->
-      <button type="button" id="toggle-details-btn" class="details-drawer-btn" aria-expanded="false">
+      <button type="button" id="toggle-details-btn" class="details-drawer-btn" aria-expanded="false" aria-controls="details-drawer">
         <span>Edit Fundamentals, Multiples &amp; Currency</span>
         <span id="drawer-chevron">▾</span>
       </button>
 
       <div id="details-drawer" class="details-drawer hidden">
-        <div class="drawer-subhead">Core Metrics &amp; Currency</div>
         <div class="drawer-grid">
           <label class="input-group">
             <span>Symbol</span>
@@ -222,10 +225,6 @@
             <input type="number" step="0.0001" id="inp-fx" />
           </label>
           <label class="input-group">
-            <span>WACC Discount (%)</span>
-            <input type="number" step="0.5" id="inp-wacc" />
-          </label>
-          <label class="input-group">
             <span>Current EPS</span>
             <input type="number" step="0.01" id="inp-eps" />
           </label>
@@ -238,29 +237,21 @@
             <input type="number" step="0.01" id="inp-fcf" />
           </label>
           <label class="input-group">
-            <span>Cash Flow / Share</span>
-            <input type="number" step="0.01" id="inp-cf" />
-          </label>
-          <label class="input-group">
-            <span>Revenue / Share</span>
-            <input type="number" step="0.01" id="inp-rev" />
-          </label>
-          <label class="input-group">
             <span>Dividend / Share</span>
-            <input type="number" step="0.01" id="inp-div" />
+            <input type="number" step="0.001" id="inp-div" />
           </label>
           <label class="input-group">
             <span>Peak Div Yield (%)</span>
             <input type="number" step="0.1" id="inp-peak-yield" />
           </label>
           <label class="input-group">
-            <span>Multiples Override ($)</span>
-            <input type="number" step="0.01" id="inp-mult-target" placeholder="Auto" />
+            <span>Revenue / Share</span>
+            <input type="number" step="0.01" id="inp-rev" />
           </label>
-        </div>
-
-        <div class="drawer-subhead">Enterprise &amp; Historical Multiples</div>
-        <div class="drawer-grid">
+          <label class="input-group">
+            <span>Cash Flow / Share</span>
+            <input type="number" step="0.01" id="inp-cf" />
+          </label>
           <label class="input-group">
             <span>EBITDA (Total)</span>
             <input type="number" step="1000000" id="inp-ebitda" />
@@ -271,28 +262,37 @@
           </label>
           <label class="input-group">
             <span>Shares Outstanding</span>
-            <input type="number" step="1000" id="inp-shares" />
+            <input type="number" step="100000" id="inp-shares" />
           </label>
           <label class="input-group">
-            <span>Hist EV/EBITDA</span>
+            <span>WACC Discount (%)</span>
+            <input type="number" step="0.5" id="inp-wacc" />
+          </label>
+          <label class="input-group">
+            <span>Hist. EV/EBITDA</span>
             <input type="number" step="0.1" id="inp-hist-evebitda" />
           </label>
           <label class="input-group">
-            <span>Hist P/E</span>
+            <span>Hist. P/E</span>
             <input type="number" step="0.1" id="inp-hist-pe" />
           </label>
           <label class="input-group">
-            <span>Hist P/CF</span>
+            <span>Hist. P/CF</span>
             <input type="number" step="0.1" id="inp-hist-pcf" />
           </label>
           <label class="input-group">
-            <span>Hist P/S</span>
+            <span>Hist. P/S</span>
             <input type="number" step="0.05" id="inp-hist-ps" />
           </label>
-          <div class="kv-mini">
-            <span>Mkt Cap / EV</span>
-            <strong id="drawer-ev-summary">$31.78B / $59.58B</strong>
-          </div>
+          <label class="input-group" style="grid-column: 1 / -1;">
+            <span>Multiples Mean Override (blank = auto-weighted)</span>
+            <input type="number" step="0.01" id="inp-mult-target" placeholder="Auto-calculated from multiples above" />
+          </label>
+        </div>
+
+        <div class="drawer-stats" style="display:flex;justify-content:space-between;margin-top:10px;padding:8px 10px;background:#090e1a;border-radius:10px;font-size:0.78rem;color:#94a3b8;">
+          <span>Mkt Cap: <strong id="stat-mcap" style="color:#f8fafc;">$23.58B</strong></span>
+          <span>Implied EV: <strong id="stat-ev" style="color:#f8fafc;">$51.48B</strong></span>
         </div>
 
         <div class="drawer-actions">
@@ -311,7 +311,7 @@
         <button type="button" id="close-paste-btn" class="pill-btn">Close</button>
       </div>
       <p class="modal-desc">Copy any financial summary from Yahoo Finance, StockAnalysis, or Seeking Alpha and paste it below. Numbers are extracted automatically with zero CORS issues.</p>
-      <textarea id="paste-textarea" class="paste-area" rows="6" placeholder="Paste copied stock summary text here (e.g., Price 21.40, EPS 1.41, Forward EPS 1.55, FCF/Sh 1.48, Dividend 1.52)..."></textarea>
+      <textarea id="paste-textarea" class="paste-area" rows="6" placeholder="Paste copied stock summary text here (e.g., Price 14.83, EPS 1.04, Forward EPS 1.14, FCF/Sh 1.12, Dividend 0.75)..."></textarea>
       <div class="modal-foot">
         <button type="button" id="load-preset-telus" class="pill-btn">Preset: TSE:T</button>
         <button type="button" id="load-preset-aqn" class="pill-btn">Preset: TSE:AQN</button>
@@ -336,27 +336,27 @@
     </div>
   </div>
 
-  <!-- MODAL 3: SETTINGS & LIVE LOOKUP -->
+  <!-- MODAL 3: ALPHA VANTAGE LIVE LOOKUP & SETTINGS -->
   <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
     <div class="modal-box">
       <div class="modal-head">
-        <h3 id="settings-modal-title">Ticker Lookup &amp; Settings</h3>
+        <h3 id="settings-modal-title">Alpha Vantage Live Lookup</h3>
         <button type="button" id="close-settings-btn" class="pill-btn">Close</button>
       </div>
-      <p class="modal-desc">Switch tickers or enter a Financial Modeling Prep (FMP) API key for 1-click live fundamentals.</p>
+      <p class="modal-desc">Enter any US or Canadian ticker (e.g. <strong>TSE:T</strong>, <strong>ENB.TO</strong>, <strong>AAPL</strong>) to fetch live quotes and company fundamentals from Alpha Vantage.</p>
       <div class="input-row">
         <input type="text" id="quick-ticker-input" placeholder="e.g. TSE:T, ENB.TO, AAPL" autocapitalize="characters" />
-        <button type="button" id="quick-fetch-btn" class="primary-btn">Load</button>
+        <button type="button" id="quick-fetch-btn" class="primary-btn">Fetch Live</button>
       </div>
       <div class="input-row" style="margin-top: 10px;">
-        <input type="password" id="fmp-key-input" placeholder="Optional FMP API Key..." />
-        <button type="button" id="save-fmp-btn" class="pill-btn">Save Key</button>
+        <input type="text" id="av-key-input" placeholder="Alpha Vantage API Key..." />
+        <button type="button" id="save-av-btn" class="pill-btn">Save Key</button>
       </div>
     </div>
   </div>
 
-  <div id="toast" class="toast hidden" role="status"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>

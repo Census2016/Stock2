@@ -1,9 +1,11 @@
-const CACHE_NAME = 'bluewave-valuation-v2';
+const CACHE_NAME = 'bluewave-valuation-v3';
 const ASSETS = [
   './',
   './index.html',
   './style.css?v=2',
-  './app.js?v=2',
+  './app.js?v=3',
+  './data.js?v=3',
+  './valuation.js?v=3',
   './manifest.json'
 ];
 
@@ -44,7 +46,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Allow external FX or API calls to hit the network directly
+  // Allow external FX or Alpha Vantage API calls to hit the network directly
   if (url.origin !== self.location.origin) {
     return;
   }
