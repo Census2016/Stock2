@@ -1,8 +1,9 @@
-// data.js - State, Storage, Presets & Hybrid US (FMP) + Canadian (Keyless TSX) Lookup
+// data.js - State, Storage, Presets & 3-Tier Canadian (Alpha Vantage -> Yahoo -> FMP US-to-CAD) Lookup
 
 export const STORAGE_WATCHLIST = 'bw_tri_watchlist_v4';
 export const STORAGE_ACTIVE = 'bw_tri_active_v4';
 export const STORAGE_FMP_KEY = 'bw_tri_fmp_key_v1';
+export const STORAGE_AV_KEY = 'bw_tri_av_key_v1';
 export const DEFAULT_FMP_KEY = 'K8Mt6D5GMju7ewmwKBMC9Wj7LjmtORxi';
 
 export const PRESETS = {
@@ -82,6 +83,16 @@ export const PRESETS = {
   }
 };
 
+// Dual-listed TSX -> US ticker overrides where US symbol differs from Canadian root
+const DUAL_LISTED_US_MAP = {
+  T: 'TU',        // TELUS Corp
+  'RCI.B': 'RCI', // Rogers Communications
+  'BIP.UN': 'BIP',
+  'BEP.UN': 'BEP',
+  'BBU.UN': 'BBU',
+  'BPY.UN': 'BPY'
+};
+
 export function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
@@ -115,6 +126,19 @@ export function setApiKey(key) {
     localStorage.setItem(STORAGE_FMP_KEY, clean);
   } else {
     localStorage.removeItem(STORAGE_FMP_KEY);
+  }
+}
+
+export function getAvKey() {
+  return localStorage.getItem(STORAGE_AV_KEY) || '';
+}
+
+export function setAvKey(key) {
+  const clean = (key || '').trim();
+  if (clean) {
+    localStorage.setItem(STORAGE_AV_KEY, clean);
+  } else {
+    localStorage.removeItem(STORAGE_AV_KEY);
   }
 }
 
@@ -182,6 +206,7 @@ export async function fetchLiveFxRate() {
 function normalizeTicker(rawSymbol) {
   let sym = rawSymbol.trim().toUpperCase();
   let isCanadian = false;
+  let isVenture = false;
 
   if (sym.startsWith('TSE:') || sym.startsWith('TSX:')) {
     sym = sym.replace(/^(TSE:|TSX:)/, '') + '.TO';
@@ -189,17 +214,133 @@ function normalizeTicker(rawSymbol) {
   } else if (sym.startsWith('CVE:') || sym.startsWith('TSXV:')) {
     sym = sym.replace(/^(CVE:|TSXV:)/, '') + '.V';
     isCanadian = true;
-  } else if (sym.endsWith('.TO') || sym.endsWith('.V')) {
+    isVenture = true;
+  } else if (sym.endsWith('.TO')) {
     isCanadian = true;
+  } else if (sym.endsWith('.V')) {
+    isCanadian = true;
+    isVenture = true;
   } else if (sym.endsWith('.TRT')) {
     sym = sym.replace(/\.TRT$/, '.TO');
     isCanadian = true;
   } else if (sym.endsWith('.TRV')) {
     sym = sym.replace(/\.TRV$/, '.V');
     isCanadian = true;
+    isVenture = true;
   }
 
-  return { normalizedSymbol: sym, isCanadian };
+  const rootTicker = sym.replace(/\.(TO|V)$/, '');
+  const avSymbol = isVenture ? `${rootTicker}.TRV` : `${rootTicker}.TRT`;
+  const usSymbol = DUAL_LISTED_US_MAP[rootTicker] || rootTicker;
+
+  return { normalizedSymbol: sym, rootTicker, avSymbol, usSymbol, isCanadian };
+}
+
+function resetCanadianStateIfNew(cleanDisplay, presetKey, fallbackName) {
+  const isSameTicker = state.symbol.toUpperCase() === cleanDisplay;
+  if (!isSameTicker && PRESETS[presetKey]) {
+    state = clone(PRESETS[presetKey]);
+  } else if (!isSameTicker) {
+    state = {
+      ...clone(PRESETS['TSE:T']),
+      symbol: cleanDisplay,
+      name: fallbackName || cleanDisplay,
+      tradingCurrency: 'CAD',
+      reportingCurrency: 'CAD',
+      eps: 0,
+      forwardEps: 0,
+      fcfPerShare: 0,
+      dividendPerShare: 0,
+      revenuePerShare: 0,
+      cashFlowPerShare: 0,
+      ebitda: 0,
+      netDebt: 0,
+      shares: 0,
+      manualMultiplesTarget: null
+    };
+  }
+}
+
+// TIER 1: Alpha Vantage TSX (.TRT / .TRV)
+async function fetchCanadianFromAlphaVantage(rawSymbol, avSymbol, { quoteOnly = false } = {}) {
+  const avKey = getAvKey();
+  if (!avKey) return null;
+
+  const base = 'https://www.alphavantage.co/query';
+  const encSym = encodeURIComponent(avSymbol);
+  const encKey = encodeURIComponent(avKey);
+
+  const quoteRes = await fetch(`${base}?function=GLOBAL_QUOTE&symbol=${encSym}&apikey=${encKey}`).then((r) => r.json());
+  const gq = quoteRes?.['Global Quote'];
+  const livePrice = Number(gq?.['05. price']);
+
+  if (!livePrice || isNaN(livePrice)) {
+    return null;
+  }
+
+  const cleanDisplay = rawSymbol.trim().toUpperCase();
+  const root = avSymbol.replace(/\.(TRT|TRV)$/, '');
+  const presetKey = cleanDisplay.startsWith('TSE:') ? cleanDisplay : `TSE:${root}`;
+
+  resetCanadianStateIfNew(cleanDisplay, presetKey, avSymbol);
+  state.symbol = cleanDisplay;
+  state.price = livePrice;
+  state.tradingCurrency = 'CAD';
+
+  let hasFundamentals = Boolean(PRESETS[presetKey]);
+
+  if (!quoteOnly) {
+    try {
+      const ov = await fetch(`${base}?function=OVERVIEW&symbol=${encSym}&apikey=${encKey}`).then((r) => r.json());
+      if (ov && ov.Symbol) {
+        const num = (val) => {
+          const parsed = Number(val);
+          return val !== null && val !== undefined && val !== 'None' && val !== '-' && !isNaN(parsed) && isFinite(parsed)
+            ? parsed
+            : null;
+        };
+
+        if (ov.Name) state.name = ov.Name;
+        if (ov.Currency) state.reportingCurrency = ov.Currency.toUpperCase();
+
+        const eps = num(ov.EPS);
+        const fwdPe = num(ov.ForwardPE);
+        const divPerShare = num(ov.DividendPerShare);
+        const revPerShare = num(ov.RevenuePerShareTTM);
+        const ebitda = num(ov.EBITDA);
+        const shares = num(ov.SharesOutstanding);
+        const trailingPe = num(ov.TrailingPE);
+
+        if (eps !== null) state.eps = eps;
+        if (fwdPe !== null && fwdPe > 0) {
+          state.forwardEps = Number((livePrice / fwdPe).toFixed(2));
+        } else if (eps !== null) {
+          state.forwardEps = Number((eps * 1.06).toFixed(2));
+        }
+        if (divPerShare !== null) state.dividendPerShare = divPerShare;
+        if (revPerShare !== null) state.revenuePerShare = revPerShare;
+        if (ebitda !== null && ebitda > 0) state.ebitda = ebitda;
+        if (shares !== null && shares > 0) state.shares = shares;
+        if (trailingPe !== null && trailingPe > 0) {
+          state.historicalMultiples = { ...(state.historicalMultiples || {}), pe: trailingPe };
+        }
+
+        hasFundamentals = Boolean(eps !== null || ebitda !== null || divPerShare !== null);
+      }
+    } catch {
+      // OVERVIEW failed or rate-limited; keep quote
+    }
+  }
+
+  state.manualMultiplesTarget = null;
+  state.dataSource = 'AV TSX Live';
+  persistActive();
+
+  return {
+    symbol: state.symbol,
+    price: state.price,
+    hasFundamentals
+  };
 }
 
 async function fetchJsonWithCorsFallback(targetUrl) {
@@ -223,6 +364,7 @@ async function fetchJsonWithCorsFallback(targetUrl) {
   return null;
 }
 
+// TIER 2: Yahoo Finance TSX (.TO / .V) via CORS Proxies
 async function fetchCanadianFromYahoo(rawSymbol, yahooSymbol, { quoteOnly = false } = {}) {
   const chartUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=5d`;
   const chartJson = await fetchJsonWithCorsFallback(chartUrl);
@@ -230,7 +372,7 @@ async function fetchCanadianFromYahoo(rawSymbol, yahooSymbol, { quoteOnly = fals
   const livePrice = Number(meta?.regularMarketPrice);
 
   if (!livePrice || isNaN(livePrice)) {
-    throw new Error(`No live TSX quote found for ${yahooSymbol}`);
+    return null;
   }
 
   const cleanDisplay = rawSymbol.trim().toUpperCase();
@@ -238,29 +380,7 @@ async function fetchCanadianFromYahoo(rawSymbol, yahooSymbol, { quoteOnly = fals
     ? cleanDisplay
     : `TSE:${yahooSymbol.replace(/\.(TO|V)$/, '')}`;
 
-  const isSameTicker = state.symbol.toUpperCase() === cleanDisplay;
-  if (!isSameTicker && PRESETS[presetKey]) {
-    state = clone(PRESETS[presetKey]);
-  } else if (!isSameTicker) {
-    state = {
-      ...clone(PRESETS['TSE:T']),
-      symbol: cleanDisplay,
-      name: meta?.shortName || meta?.longName || yahooSymbol,
-      tradingCurrency: 'CAD',
-      reportingCurrency: 'CAD',
-      eps: 0,
-      forwardEps: 0,
-      fcfPerShare: 0,
-      dividendPerShare: 0,
-      revenuePerShare: 0,
-      cashFlowPerShare: 0,
-      ebitda: 0,
-      netDebt: 0,
-      shares: 0,
-      manualMultiplesTarget: null
-    };
-  }
-
+  resetCanadianStateIfNew(cleanDisplay, presetKey, meta?.shortName || meta?.longName || yahooSymbol);
   state.symbol = cleanDisplay;
   state.price = livePrice;
   if (meta?.currency) {
@@ -333,24 +453,19 @@ async function fetchCanadianFromYahoo(rawSymbol, yahooSymbol, { quoteOnly = fals
   };
 }
 
-export async function fetchFromFmp(rawSymbol, { quoteOnly = false } = {}) {
-  const { normalizedSymbol, isCanadian } = normalizeTicker(rawSymbol);
-
-  // Route Canadian tickers (.TO / .V) to keyless TSX fallback since FMP free plan is US-only
-  if (isCanadian) {
-    return await fetchCanadianFromYahoo(rawSymbol, normalizedSymbol, { quoteOnly });
-  }
-
+// Core FMP Fetcher (used for US tickers & Tier 3 Dual-Listed Canadian fallback)
+async function executeFmpFetch(displaySymbol, fmpSymbol, { quoteOnly = false, convertUsToCad = false } = {}) {
   const apiKey = getApiKey();
   if (!apiKey) {
     throw new Error('Missing FMP API Key. Open Settings to add your key.');
   }
 
-  const encSym = encodeURIComponent(normalizedSymbol);
+  const encSym = encodeURIComponent(fmpSymbol);
   const encKey = encodeURIComponent(apiKey);
   const base = 'https://financialmodelingprep.com/stable';
 
   const quotePromise = fetch(`${base}/quote?symbol=${encSym}&apikey=${encKey}`).then((r) => r.json());
+  const fxPromise = convertUsToCad ? fetchLiveFxRate() : Promise.resolve(1);
 
   let profilePromise = Promise.resolve([]);
   let metricsPromise = Promise.resolve([]);
@@ -362,8 +477,9 @@ export async function fetchFromFmp(rawSymbol, { quoteOnly = false } = {}) {
     ratiosPromise = fetch(`${base}/ratios-ttm?symbol=${encSym}&apikey=${encKey}`).then((r) => r.json()).catch(() => []);
   }
 
-  const [quoteRes, profileRes, metricsRes, ratiosRes] = await Promise.all([
+  const [quoteRes, fxRate, profileRes, metricsRes, ratiosRes] = await Promise.all([
     quotePromise,
+    fxPromise,
     profilePromise,
     metricsPromise,
     ratiosPromise
@@ -380,7 +496,7 @@ export async function fetchFromFmp(rawSymbol, { quoteOnly = false } = {}) {
 
   const q = Array.isArray(quoteRes) ? quoteRes[0] : null;
   if (!q || !q.price) {
-    throw new Error(`No FMP data found for ${normalizedSymbol}`);
+    throw new Error(`No live quote found for ${displaySymbol}`);
   }
 
   const p = Array.isArray(profileRes) ? profileRes[0] || {} : {};
@@ -392,28 +508,36 @@ export async function fetchFromFmp(rawSymbol, { quoteOnly = false } = {}) {
     return val !== null && val !== undefined && !isNaN(parsed) && isFinite(parsed) ? parsed : null;
   };
 
-  state.symbol = rawSymbol.trim().toUpperCase();
-  state.price = Number(q.price);
+  state.symbol = displaySymbol.trim().toUpperCase();
+
+  if (convertUsToCad) {
+    state.fxRate = fxRate;
+    state.tradingCurrency = 'CAD';
+    state.reportingCurrency = 'USD';
+    state.price = Number((Number(q.price) * fxRate).toFixed(2));
+  } else {
+    state.price = Number(q.price);
+    if (p.currency) {
+      const curr = p.currency.toUpperCase();
+      state.tradingCurrency = curr;
+      state.reportingCurrency = curr;
+    } else {
+      state.tradingCurrency = 'USD';
+      state.reportingCurrency = 'USD';
+    }
+  }
 
   if (q.name || p.companyName) {
     state.name = p.companyName || q.name;
   }
 
-  if (p.currency) {
-    const curr = p.currency.toUpperCase();
-    state.tradingCurrency = curr;
-    state.reportingCurrency = curr;
-  } else {
-    state.tradingCurrency = 'USD';
-    state.reportingCurrency = 'USD';
-  }
-
   const mcap = num(q.marketCap) || num(p.marketCap);
-  const shares = num(q.sharesOutstanding) || (mcap && state.price > 0 ? Math.round(mcap / state.price) : null);
+  const usdPrice = Number(q.price);
+  const shares = num(q.sharesOutstanding) || (mcap && usdPrice > 0 ? Math.round(mcap / usdPrice) : null);
   if (shares && shares > 0) state.shares = shares;
 
   const pe = num(q.pe) || num(r.priceToEarningsRatioTTM);
-  const eps = num(q.eps) || (pe && pe > 0 ? Number((state.price / pe).toFixed(2)) : null);
+  const eps = num(q.eps) || (pe && pe > 0 ? Number((usdPrice / pe).toFixed(2)) : null);
   if (eps !== null) {
     state.eps = eps;
     if (!state.forwardEps || !quoteOnly) {
@@ -445,7 +569,7 @@ export async function fetchFromFmp(rawSymbol, { quoteOnly = false } = {}) {
   }
 
   state.manualMultiplesTarget = null;
-  state.dataSource = 'FMP Live';
+  state.dataSource = convertUsToCad ? 'FMP (US→CAD)' : 'FMP Live';
   persistActive();
 
   const hasFundamentals = Boolean(p.companyName || m.enterpriseValueTTM || r.priceToEarningsRatioTTM);
@@ -455,6 +579,26 @@ export async function fetchFromFmp(rawSymbol, { quoteOnly = false } = {}) {
     price: state.price,
     hasFundamentals
   };
+}
+
+export async function fetchFromFmp(rawSymbol, { quoteOnly = false } = {}) {
+  const { normalizedSymbol, avSymbol, usSymbol, isCanadian } = normalizeTicker(rawSymbol);
+  const displaySymbol = rawSymbol.trim().toUpperCase();
+
+  if (isCanadian) {
+    // Tier 1: Alpha Vantage TSX (.TRT / .TRV) if API key is present
+    const avResult = await fetchCanadianFromAlphaVantage(displaySymbol, avSymbol, { quoteOnly });
+    if (avResult) return avResult;
+
+    // Tier 2: Yahoo Finance TSX (.TO / .V) via multi-proxy fallback
+    const yahooResult = await fetchCanadianFromYahoo(displaySymbol, normalizedSymbol, { quoteOnly });
+    if (yahooResult) return yahooResult;
+
+    // Tier 3: FMP Dual-Listed US ticker converted to CAD (e.g. ENB.TO -> ENB in USD * fxRate)
+    return await executeFmpFetch(displaySymbol, usSymbol, { quoteOnly, convertUsToCad: true });
+  }
+
+  return await executeFmpFetch(displaySymbol, normalizedSymbol, { quoteOnly, convertUsToCad: false });
 }
 
 export function parsePastedFinancialText(rawText) {
@@ -482,29 +626,29 @@ export function parsePastedFinancialText(rawText) {
     updatedFields++;
   }
 
-  const price = extractNumber([/(?:Price|Current Price|Previous Close|Open)\s*[:\t ]+\$?([0-9]+\.[0-9]+)/i]);
+  const price = extractNumber([/(?:Price|Current Price|Previous Close|Open)\s*[:	 ]+\$?([0-9]+\.[0-9]+)/i]);
   if (price !== null && price > 0) { state.price = price; updatedFields++; }
 
-  const eps = extractNumber([/(?:EPS \(TTM\)|Diluted EPS|EPS)\s*[:\t ]+\$?(-?[0-9]+\.[0-9]+)/i]);
+  const eps = extractNumber([/(?:EPS \(TTM\)|Diluted EPS|EPS)\s*[:	 ]+\$?(-?[0-9]+\.[0-9]+)/i]);
   if (eps !== null) { state.eps = eps; updatedFields++; }
 
-  const fwdEps = extractNumber([/(?:Forward EPS|Est\.? EPS|Next Year EPS)\s*[:\t ]+\$?(-?[0-9]+\.[0-9]+)/i]);
+  const fwdEps = extractNumber([/(?:Forward EPS|Est\.? EPS|Next Year EPS)\s*[:	 ]+\$?(-?[0-9]+\.[0-9]+)/i]);
   if (fwdEps !== null) { state.forwardEps = fwdEps; updatedFields++; }
 
-  const div = extractNumber([/(?:Forward Dividend|Dividend \(Annual\)|Annual Dividend|Dividend Rate)\s*[:\t ]+\$?([0-9]+\.[0-9]+)/i]);
+  const div = extractNumber([/(?:Forward Dividend|Dividend \(Annual\)|Annual Dividend|Dividend Rate)\s*[:	 ]+\$?([0-9]+\.[0-9]+)/i]);
   if (div !== null) { state.dividendPerShare = div; updatedFields++; }
 
-  const fcf = extractNumber([/(?:Free Cash Flow \/ Share|FCF \/ Share|FCF per Share)\s*[:\t ]+\$?(-?[0-9]+\.[0-9]+)/i]);
+  const fcf = extractNumber([/(?:Free Cash Flow \/ Share|FCF \/ Share|FCF per Share)\s*[:	 ]+\$?(-?[0-9]+\.[0-9]+)/i]);
   if (fcf !== null) { state.fcfPerShare = fcf; updatedFields++; }
 
-  const ebitda = extractNumber([/(?:EBITDA)\s*[:\t ]+\$?([0-9]+(?:\.[0-9]+)?)\s*([BMK])?/i]);
+  const ebitda = extractNumber([/(?:EBITDA)\s*[:	 ]+\$?([0-9]+(?:\.[0-9]+)?)\s*([BMK])?/i]);
   if (ebitda !== null && ebitda > 1000) { state.ebitda = ebitda; updatedFields++; }
 
-  const totalDebt = extractNumber([/(?:Total Debt)\s*[:\t ]+\$?([0-9]+(?:\.[0-9]+)?)\s*([BMK])?/i]);
-  const totalCash = extractNumber([/(?:Total Cash|Cash & Equivalents)\s*[:\t ]+\$?([0-9]+(?:\.[0-9]+)?)\s*([BMK])?/i]);
+  const totalDebt = extractNumber([/(?:Total Debt)\s*[:	 ]+\$?([0-9]+(?:\.[0-9]+)?)\s*([BMK])?/i]);
+  const totalCash = extractNumber([/(?:Total Cash|Cash & Equivalents)\s*[:	 ]+\$?([0-9]+(?:\.[0-9]+)?)\s*([BMK])?/i]);
   if (totalDebt !== null) { state.netDebt = totalDebt - (totalCash || 0); updatedFields++; }
 
-  const shares = extractNumber([/(?:Shares Outstanding|Implied Shares Outstanding)\s*[:\t ]+([0-9]+(?:\.[0-9]+)?)\s*([BMK])?/i]);
+  const shares = extractNumber([/(?:Shares Outstanding|Implied Shares Outstanding)\s*[:	 ]+([0-9]+(?:\.[0-9]+)?)\s*([BMK])?/i]);
   if (shares !== null && shares > 1000) { state.shares = shares; updatedFields++; }
 
   if (updatedFields > 0) {
