@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>BlueWave Valuation</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="style.css?v=1" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Brand & Utility Bar -->
+    <header class="top-bar">
+      <div class="brand-wrap">
+        <span class="brand-icon" aria-hidden="true"></span>
+        <span class="brand-title">BlueWave Valuation</span>
+      </div>
+      <div class="top-actions">
+        <button type="button" id="open-paste-btn" class="pill-btn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          Paste Data
+        </button>
+        <button type="button" id="open-watchlist-btn" class="pill-btn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+          </svg>
+          Watchlist
+        </button>
+        <button type="button" id="open-settings-btn" class="pill-btn icon-only" aria-label="Settings & Fundamentals">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Hero Ticker & Price Header -->
+    <section class="hero-card">
+      <div class="hero-left">
+        <div class="ticker-row">
+          <h1 id="hero-symbol" class="hero-symbol">TSE: T</h1>
+          <button type="button" id="edit-symbol-btn" class="mini-edit-btn" title="Switch Ticker">Edit</button>
+        </div>
+        <div id="hero-name" class="hero-name">TELUS Corp</div>
+        <div id="hero-metrics-line" class="hero-metrics-line">P/E 15.2 • Fwd 13.8 • Div Yield 7.1%</div>
+      </div>
+      <div class="hero-right">
+        <div class="hero-price-wrap">
+          <span class="price-dollar">$</span>
+          <input type="number" id="hero-price-input" class="hero-price-input" step="0.01" value="21.40" aria-label="Current Price" />
+          <span id="hero-currency" class="hero-currency">CAD</span>
+        </div>
+        <div id="hero-upside-pill" class="upside-pill">+18.7% Upside</div>
+      </div>
+    </section>
+
+    <!-- Acquisition & Execution Card -->
+    <section class="panel-card execution-card">
+      <div class="card-header-center">
+        <h2 class="card-title">Acquisition &amp; Execution</h2>
+      </div>
+
+      <div class="ruler-stage">
+        <!-- Top Callouts -->
+        <div class="ruler-labels-top">
+          <div id="top-lbl-buy" class="ruler-callout" style="left: 42%;">
+            <span class="rc-title">Buy Limit</span>
+            <span id="val-top-buy" class="rc-val">$21.60</span>
+          </div>
+          <div id="top-lbl-current" class="ruler-callout" style="left: 60%;">
+            <span class="rc-title">Current</span>
+            <span id="val-top-current" class="rc-val">$21.40</span>
+          </div>
+        </div>
+
+        <!-- Horizontal Ruler Track -->
+        <div class="ruler-track-outer">
+          <div class="ruler-track">
+            <div id="ruler-ticks" class="ruler-ticks"></div>
+            <div id="marker-floor" class="ruler-marker floor" style="left: 14%;" title="Floor"></div>
+            <div id="marker-buy" class="ruler-marker buy" style="left: 42%;" title="Buy Limit"></div>
+            <div id="marker-current" class="ruler-marker current" style="left: 60%;" title="Current"></div>
+            <div id="marker-intrinsic" class="ruler-marker intrinsic" style="left: 86%;" title="Intrinsic"></div>
+          </div>
+        </div>
+
+        <!-- Bottom Callouts -->
+        <div class="ruler-labels-bottom">
+          <div id="bot-lbl-floor" class="ruler-callout" style="left: 14%;">
+            <span class="rc-title floor-txt">Floor</span>
+            <span id="val-bot-floor" class="rc-val">$18.20</span>
+          </div>
+          <div id="bot-lbl-buy" class="ruler-callout" style="left: 42%;">
+            <span class="rc-title buy-txt">Buy Limit</span>
+            <span id="val-bot-buy" class="rc-val">$21.60</span>
+          </div>
+          <div id="bot-lbl-current" class="ruler-callout" style="left: 60%;">
+            <span class="rc-title current-txt">Current</span>
+            <span id="val-bot-current" class="rc-val">$21.40</span>
+          </div>
+          <div id="bot-lbl-intrinsic" class="ruler-callout" style="left: 86%;">
+            <span class="rc-title intrinsic-txt">Intrinsic</span>
+            <span id="val-bot-intrinsic" class="rc-val">$25.40</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Margin of Safety Segmented Selector -->
+      <div class="mos-bar">
+        <span class="mos-label">Margin of Safety</span>
+        <div class="mos-pills" role="group" aria-label="Margin of Safety">
+          <button type="button" class="mos-btn" data-mos="0.10">10%</button>
+          <button type="button" class="mos-btn active" data-mos="0.15">15%</button>
+          <button type="button" class="mos-btn" data-mos="0.25">25%</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-Engine Valuation Triangulation Card -->
+    <section class="panel-card triangulation-card">
+      <div class="card-header-center">
+        <h2 class="card-title">Valuation Triangulation</h2>
+      </div>
+
+      <div class="tri-grid">
+        <!-- Engine 1: Multiples Mean -->
+        <div class="tri-col">
+          <span class="tri-badge">1</span>
+          <div class="tri-heading">Multiples<br/>Mean</div>
+          <div id="tri-multiples-val" class="tri-big-val">$25.80</div>
+          <div id="tri-multiples-sub" class="tri-sub">EV/EBITDA • P/E • P/CF</div>
+        </div>
+
+        <!-- Engine 2: Reverse DCF -->
+        <div class="tri-col tri-col-mid">
+          <span class="tri-badge">2</span>
+          <div class="tri-heading">Reverse DCF</div>
+          <div class="tri-sub-label">Implied Growth</div>
+          <div id="tri-rdcf-val" class="tri-mid-val">3.4% vs 5.1% Est</div>
+          <div id="tri-rdcf-sub" class="tri-sub">10% WACC • 10Y FCF</div>
+        </div>
+
+        <!-- Engine 3: Yield Floor -->
+        <div class="tri-col">
+          <span class="tri-badge">3</span>
+          <div class="tri-heading">Yield Floor</div>
+          <div id="tri-yield-val" class="tri-big-val">$19.50</div>
+          <div id="tri-yield-sub" class="tri-sub">at 7.8% Peak Yield</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bear / Base / Bull Scenario & Interactive Sliders Card -->
+    <section class="panel-card scenario-card">
+      <div class="scenario-toggle-wrap">
+        <div class="scenario-segmented" role="group" aria-label="Valuation Scenario">
+          <button type="button" class="scen-btn" data-scen="bear">Bear</button>
+          <button type="button" class="scen-btn active" data-scen="base">Base</button>
+          <button type="button" class="scen-btn" data-scen="bull">Bull</button>
+        </div>
+      </div>
+
+      <div class="sliders-row">
+        <div class="slider-box">
+          <div class="slider-top">
+            <span class="slider-lbl">EPS Growth (5Y)</span>
+            <span id="slider-growth-val" class="slider-num">5.1%</span>
+          </div>
+          <input type="range" id="slider-growth" class="bw-slider" min="-5" max="20" step="0.5" value="5.1" />
+        </div>
+
+        <div class="slider-box">
+          <div class="slider-top">
+            <span class="slider-lbl">Terminal Multiple</span>
+            <span id="slider-mult-val" class="slider-num">15.5x</span>
+          </div>
+          <input type="range" id="slider-mult" class="bw-slider" min="8" max="28" step="0.5" value="15.5" />
+        </div>
+      </div>
+
+      <!-- Expandable Fundamentals Drawer Trigger -->
+      <button type="button" id="toggle-details-btn" class="details-drawer-btn">
+        <span>Edit Fundamentals, Multiples &amp; Currency</span>
+        <span id="drawer-chevron">▾</span>
+      </button>
+
+      <div id="details-drawer" class="details-drawer hidden">
+        <div class="drawer-grid">
+          <label class="input-group">
+            <span>Symbol</span>
+            <input type="text" id="inp-symbol" />
+          </label>
+          <label class="input-group">
+            <span>Company Name</span>
+            <input type="text" id="inp-name" />
+          </label>
+          <label class="input-group">
+            <span>Trading Currency</span>
+            <select id="inp-trade-curr">
+              <option value="CAD">CAD (TSX)</option>
+              <option value="USD">USD (US)</option>
+            </select>
+          </label>
+          <label class="input-group">
+            <span>Reporting Currency</span>
+            <select id="inp-rep-curr">
+              <option value="CAD">CAD</option>
+              <option value="USD">USD</option>
+            </select>
+          </label>
+          <label class="input-group">
+            <span>USD/CAD FX Rate</span>
+            <input type="number" step="0.0001" id="inp-fx" />
+          </label>
+          <label class="input-group">
+            <span>Current EPS</span>
+            <input type="number" step="0.01" id="inp-eps" />
+          </label>
+          <label class="input-group">
+            <span>Forward EPS (NTM)</span>
+            <input type="number" step="0.01" id="inp-fwd-eps" />
+          </label>
+          <label class="input-group">
+            <span>FCF / Share</span>
+            <input type="number" step="0.01" id="inp-fcf" />
+          </label>
+          <label class="input-group">
+            <span>Dividend / Share</span>
+            <input type="number" step="0.01" id="inp-div" />
+          </label>
+          <label class="input-group">
+            <span>Peak Div Yield (%)</span>
+            <input type="number" step="0.1" id="inp-peak-yield" />
+          </label>
+          <label class="input-group">
+            <span>Multiples Mean Target</span>
+            <input type="number" step="0.01" id="inp-mult-target" />
+          </label>
+          <label class="input-group">
+            <span>WACC Discount (%)</span>
+            <input type="number" step="0.5" id="inp-wacc" />
+          </label>
+        </div>
+        <div class="drawer-actions">
+          <button type="button" id="refresh-fx-btn" class="pill-btn">Refresh Live FX</button>
+          <button type="button" id="save-watchlist-btn" class="primary-btn">Save to Watchlist</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- MODAL 1: SMART PASTE DATA PARSER -->
+  <div id="paste-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Smart Paste Financial Data</h3>
+        <button type="button" id="close-paste-btn" class="pill-btn">Close</button>
+      </div>
+      <p class="modal-desc">Copy any financial summary from Yahoo Finance, StockAnalysis, or Seeking Alpha and paste it below. Numbers are extracted automatically with zero CORS issues.</p>
+      <textarea id="paste-textarea" class="paste-area" rows="6" placeholder="Paste copied stock summary text here (e.g., Price 21.40, EPS 1.41, Forward EPS 1.55, FCF/Sh 1.32, Dividend 1.52)..."></textarea>
+      <div class="modal-foot">
+        <button type="button" id="load-preset-telus" class="pill-btn">Preset: TSE:T</button>
+        <button type="button" id="load-preset-aqn" class="pill-btn">Preset: TSE:AQN</button>
+        <button type="button" id="parse-paste-btn" class="primary-btn">Extract &amp; Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: WATCHLIST -->
+  <div id="watchlist-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Saved Watchlist</h3>
+        <button type="button" id="close-watchlist-btn" class="pill-btn">Close</button>
+      </div>
+      <div id="watchlist-list" class="watchlist-list"></div>
+      <div class="modal-foot">
+        <button type="button" id="export-json-btn" class="pill-btn">Export JSON</button>
+        <button type="button" id="import-json-btn" class="pill-btn">Import JSON</button>
+        <input type="file" id="import-json-input" accept=".json,application/json" class="hidden" />
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: SETTINGS & LIVE LOOKUP -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Ticker Lookup &amp; Settings</h3>
+        <button type="button" id="close-settings-btn" class="pill-btn">Close</button>
+      </div>
+      <p class="modal-desc">Switch tickers or optionally enter a Financial Modeling Prep (FMP) API key for 1-click live fundamentals.</p>
+      <div class="input-row">
+        <input type="text" id="quick-ticker-input" placeholder="e.g. TSE:T, ENB.TO, AAPL" autocapitalize="characters" />
+        <button type="button" id="quick-fetch-btn" class="primary-btn">Load</button>
+      </div>
+      <div class="input-row" style="margin-top: 10px;">
+        <input type="text" id="fmp-key-input" placeholder="Optional FMP API Key..." />
+        <button type="button" id="save-fmp-btn" class="pill-btn">Save Key</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="app.js?v=1"></script>
+</body>
+</html>
