@@ -1,11 +1,11 @@
-const CACHE_NAME = 'bluewave-valuation-v5';
+const CACHE_NAME = 'bluewave-valuation-v6';
 const ASSETS = [
   './',
   './index.html',
   './style.css?v=3',
-  './app.js?v=5',
-  './data.js?v=5',
-  './valuation.js?v=3',
+  './app.js?v=6',
+  './data.js?v=6',
+  './valuation.js?v=4',
   './manifest.json'
 ];
 
@@ -46,7 +46,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Allow external FX or FMP API calls to hit the network directly
+  // Allow external FX, FMP, Alpha Vantage, or proxy API calls to hit the network directly
   if (url.origin !== self.location.origin) {
     return;
   }

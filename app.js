@@ -11,11 +11,13 @@ import {
   replaceWatchlist,
   getApiKey,
   setApiKey,
+  getAvKey,
+  setAvKey,
   fetchLiveFxRate,
   fetchFromFmp,
   parsePastedFinancialText,
   clone
-} from './data.js?v=5';
+} from './data.js?v=6';
 
 import {
   fmtMoney,
@@ -23,7 +25,7 @@ import {
   fmtCompact,
   computeValuation,
   computeGaugePositions
-} from './valuation.js?v=3';
+} from './valuation.js?v=4';
 
 let toastTimer = null;
 
@@ -106,7 +108,7 @@ export function renderAll() {
   const srcBadge = document.getElementById('data-source-badge');
   if (srcBadge) {
     srcBadge.textContent = state.dataSource || 'Preset';
-    srcBadge.classList.toggle('live', (state.dataSource || '').includes('Live'));
+    srcBadge.classList.toggle('live', (state.dataSource || '').includes('Live') || (state.dataSource || '').includes('FMP'));
   }
 
   setText('val-top-buy', fmtMoney(v.buyLimit));
@@ -259,7 +261,8 @@ function setupListeners() {
 
   document.getElementById('refresh-live-btn')?.addEventListener('click', async () => {
     const state = getState();
-    const isSameTickerLive = (state.dataSource || '').includes('Live') || (state.dataSource || '').includes('Preset');
+    const src = state.dataSource || '';
+    const isSameTickerLive = src.includes('Live') || src.includes('FMP') || src.includes('Preset');
     await handleLiveFetch(state.symbol, { quoteOnly: isSameTickerLive });
   });
 
@@ -306,6 +309,8 @@ function setupListeners() {
   const openSettings = () => {
     const keyInp = document.getElementById('fmp-key-input');
     if (keyInp) keyInp.value = getApiKey();
+    const avInp = document.getElementById('av-key-input');
+    if (avInp) avInp.value = getAvKey();
     const tickInp = document.getElementById('quick-ticker-input');
     if (tickInp) tickInp.value = getState().symbol;
     settingsModal?.classList.remove('hidden');
@@ -338,6 +343,12 @@ function setupListeners() {
     const val = document.getElementById('fmp-key-input')?.value || '';
     setApiKey(val);
     showToast('Saved FMP API Key');
+  });
+
+  document.getElementById('save-av-btn')?.addEventListener('click', () => {
+    const val = document.getElementById('av-key-input')?.value || '';
+    setAvKey(val);
+    showToast('Saved Alpha Vantage API Key');
   });
 
   const pasteModal = document.getElementById('paste-modal');
@@ -475,7 +486,7 @@ function setupListeners() {
   document.getElementById('export-json-btn')?.addEventListener('click', () => {
     const payload = {
       app: 'BlueWaveValuation',
-      version: 4,
+      version: 6,
       exportedAt: new Date().toISOString(),
       watchlist: getWatchlist()
     };

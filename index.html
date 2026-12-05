@@ -48,7 +48,7 @@
         <div class="ticker-row">
           <h1 id="hero-symbol" class="hero-symbol">TSE: T</h1>
           <button type="button" id="edit-symbol-btn" class="mini-edit-btn" title="Switch Ticker">Edit</button>
-          <button type="button" id="refresh-live-btn" class="mini-edit-btn" title="Fetch Live FMP Data">↻ Live</button>
+          <button type="button" id="refresh-live-btn" class="mini-edit-btn" title="Fetch Live Data">↻ Live</button>
         </div>
         <div id="hero-name" class="hero-name">TELUS Corp</div>
         <div id="hero-metrics-line" class="hero-metrics-line">P/E 16.1 • Fwd 14.1 • Div Yield 5.1%</div>
@@ -336,27 +336,31 @@
     </div>
   </div>
 
-  <!-- MODAL 3: FMP LIVE LOOKUP & SETTINGS -->
+  <!-- MODAL 3: LIVE LOOKUP & SETTINGS -->
   <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
     <div class="modal-box">
       <div class="modal-head">
-        <h3 id="settings-modal-title">FMP Live Lookup &amp; Settings</h3>
+        <h3 id="settings-modal-title">Live Lookup &amp; Settings</h3>
         <button type="button" id="close-settings-btn" class="pill-btn">Close</button>
       </div>
-      <p class="modal-desc">Enter any US or Canadian ticker (e.g. <strong>TSE:T</strong>, <strong>ENB.TO</strong>, <strong>AAPL</strong>) to fetch live quotes and company fundamentals from Financial Modeling Prep (FMP).</p>
+      <p class="modal-desc">Enter any US or Canadian ticker (e.g. <strong>TSE:T</strong>, <strong>ENB.TO</strong>, <strong>AAPL</strong>). Canadian tickers try Alpha Vantage TSX first, then Yahoo Finance, then FMP dual-listed US-to-CAD.</p>
       <div class="input-row">
         <input type="text" id="quick-ticker-input" placeholder="e.g. TSE:T, ENB.TO, AAPL" autocapitalize="characters" />
         <button type="button" id="quick-fetch-btn" class="primary-btn">Fetch Live</button>
       </div>
       <div class="input-row" style="margin-top: 10px;">
         <input type="text" id="fmp-key-input" placeholder="FMP API Key..." />
-        <button type="button" id="save-fmp-btn" class="pill-btn">Save Key</button>
+        <button type="button" id="save-fmp-btn" class="pill-btn">Save FMP Key</button>
+      </div>
+      <div class="input-row" style="margin-top: 10px;">
+        <input type="text" id="av-key-input" placeholder="Alpha Vantage API Key (optional, for TSX)..." />
+        <button type="button" id="save-av-btn" class="pill-btn">Save AV Key</button>
       </div>
     </div>
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=5"></script>
+  <script type="module" src="app.js?v=6"></script>
 </body>
 </html>
