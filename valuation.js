@@ -147,9 +147,10 @@ export function computeValuation(state) {
   const peakYield = Number(state.peakYield) || 7.5;
   const yieldFloor = div > 0 && peakYield > 0 ? div / (peakYield / 100) : intrinsicValue * 0.72;
 
-  // Margin of Safety Buy Limit
-  const mos = Number(state.marginOfSafety) || 10;
-  const buyLimit = intrinsicValue * (1 - mos / 100);
+  // Margin of Safety Buy Limit (supports both decimal e.g. 0.15 and whole percent e.g. 15)
+  const rawMos = Number(state.marginOfSafety);
+  const mosFraction = isNaN(rawMos) ? 0.15 : (rawMos >= 1 ? rawMos / 100 : rawMos);
+  const buyLimit = intrinsicValue * (1 - mosFraction);
   const upsidePct = price > 0 ? ((intrinsicValue - price) / price) * 100 : 0;
 
   return {
@@ -189,15 +190,15 @@ export function computeGaugePositions(v) {
   const pInt = toPct(v.intrinsicValue);
 
   return {
-    markerFloor: clamp(pFloor, 6, 94),
-    markerBuy: clamp(pBuy, 6, 94),
-    markerCurrent: clamp(pCurr, 6, 94),
-    markerIntrinsic: clamp(pInt, 6, 94),
-    topLblBuy: clamp(pBuy, 14, 72),
-    topLblCurrent: clamp(pCurr, 26, 86),
-    botLblFloor: clamp(pFloor, 10, 32),
-    botLblBuy: clamp(pBuy, 28, 56),
-    botLblCurrent: clamp(pCurr, 46, 74),
-    botLblIntrinsic: clamp(pInt, 72, 90)
+    pFloor: clamp(pFloor, 6, 94),
+    pBuy: clamp(pBuy, 6, 94),
+    pCurr: clamp(pCurr, 6, 94),
+    pInt: clamp(pInt, 6, 94),
+    topBuy: clamp(pBuy, 14, 72),
+    topCurr: clamp(pCurr, 26, 86),
+    botFloor: clamp(pFloor, 10, 32),
+    botBuy: clamp(pBuy, 28, 56),
+    botCurr: clamp(pCurr, 46, 74),
+    botInt: clamp(pInt, 72, 90)
   };
 }

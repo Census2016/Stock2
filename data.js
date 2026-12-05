@@ -1,5 +1,7 @@
-export const STORAGE_WATCHLIST = 'bw_tri_watchlist_v1';
-export const STORAGE_ACTIVE = 'bw_tri_active_v1';
+// data.js - State, Storage, Presets & Alpha Vantage Live Lookup
+
+export const STORAGE_WATCHLIST = 'bw_tri_watchlist_v3';
+export const STORAGE_ACTIVE = 'bw_tri_active_v3';
 export const STORAGE_AV_KEY = 'bw_tri_av_key_v1';
 export const DEFAULT_AV_KEY = '8AHQR6ZA0646L3F9';
 
@@ -9,7 +11,7 @@ export const PRESETS = {
     name: 'TELUS Corp',
     tradingCurrency: 'CAD',
     reportingCurrency: 'CAD',
-    fxRate: 1.4240,
+    fxRate: 1.4150,
     price: 14.83,
     eps: 0.92,
     forwardEps: 1.05,
@@ -26,6 +28,7 @@ export const PRESETS = {
     epsGrowth5Y: 5.1,
     terminalMultiple: 15.5,
     discountRate: 8.5,
+    manualMultiplesTarget: null,
     dataSource: 'Preset',
     historicalMultiples: {
       evEbitda: 9.8,
@@ -45,7 +48,7 @@ export const PRESETS = {
     name: 'Algonquin Power & Utilities',
     tradingCurrency: 'CAD',
     reportingCurrency: 'USD',
-    fxRate: 1.4240,
+    fxRate: 1.4150,
     price: 6.45,
     eps: 0.38,
     forwardEps: 0.44,
@@ -62,6 +65,7 @@ export const PRESETS = {
     epsGrowth5Y: 5.5,
     terminalMultiple: 15.0,
     discountRate: 8.5,
+    manualMultiplesTarget: null,
     dataSource: 'Preset',
     historicalMultiples: {
       evEbitda: 14.5,
@@ -82,18 +86,30 @@ export function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
 
-export let state = clone(PRESETS['TSE:T']);
-export let watchlist = [];
+let state = clone(PRESETS['TSE:T']);
+let watchlist = [];
+
+export function getState() {
+  return state;
+}
 
 export function setState(newState) {
   state = newState;
+}
+
+export function patchState(partial) {
+  state = { ...state, ...partial };
+}
+
+export function getWatchlist() {
+  return watchlist;
 }
 
 export function getApiKey() {
   return localStorage.getItem(STORAGE_AV_KEY) || DEFAULT_AV_KEY;
 }
 
-export function saveApiKey(key) {
+export function setApiKey(key) {
   const clean = (key || '').trim();
   if (clean) {
     localStorage.setItem(STORAGE_AV_KEY, clean);
@@ -136,9 +152,10 @@ export function saveToWatchlist() {
   }
   localStorage.setItem(STORAGE_WATCHLIST, JSON.stringify(watchlist));
   persistActive();
+  return state;
 }
 
-export function removeFromWatchlist(index) {
+export function deleteFromWatchlist(index) {
   watchlist.splice(index, 1);
   localStorage.setItem(STORAGE_WATCHLIST, JSON.stringify(watchlist));
 }
@@ -148,6 +165,7 @@ export function replaceWatchlist(newList) {
   localStorage.setItem(STORAGE_WATCHLIST, JSON.stringify(watchlist));
   state = clone(watchlist[0]);
   persistActive();
+  return watchlist.length;
 }
 
 export async function fetchLiveFxRate() {
@@ -158,7 +176,7 @@ export async function fetchLiveFxRate() {
       return Number(data.rates.CAD);
     }
   } catch {}
-  return state.fxRate || 1.4240;
+  return state.fxRate || 1.4150;
 }
 
 function normalizeTickerForAlphaVantage(rawSymbol) {
@@ -187,88 +205,89 @@ function normalizeTickerForAlphaVantage(rawSymbol) {
 export async function fetchFromAlphaVantage(rawSymbol) {
   const apiKey = getApiKey();
   if (!apiKey) {
-    return { ok: false, error: 'Missing Alpha Vantage API Key' };
+    throw new Error('Missing Alpha Vantage API Key');
   }
 
   const { avSymbol, isCanadian } = normalizeTickerForAlphaVantage(rawSymbol);
 
-  try {
-    const quoteUrl = `https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${encodeURIComponent(avSymbol)}&apikey=${encodeURIComponent(apiKey)}`;
-    const overviewUrl = `https://www.alphavantage.co/query?function=OVERVIEW&symbol=${encodeURIComponent(avSymbol)}&apikey=${encodeURIComponent(apiKey)}`;
+  const quoteUrl = `https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${encodeURIComponent(avSymbol)}&apikey=${encodeURIComponent(apiKey)}`;
+  const overviewUrl = `https://www.alphavantage.co/query?function=OVERVIEW&symbol=${encodeURIComponent(avSymbol)}&apikey=${encodeURIComponent(apiKey)}`;
 
-    const [quoteRes, ovRes] = await Promise.all([
-      fetch(quoteUrl).then((r) => r.json()).catch(() => ({})),
-      fetch(overviewUrl).then((r) => r.json()).catch(() => ({}))
-    ]);
+  const [quoteRes, ovRes] = await Promise.all([
+    fetch(quoteUrl).then((r) => r.json()).catch(() => ({})),
+    fetch(overviewUrl).then((r) => r.json()).catch(() => ({}))
+  ]);
 
-    if (quoteRes.Note || ovRes.Note || quoteRes.Information || ovRes.Information) {
-      return { ok: false, error: 'Alpha Vantage rate limit reached (25 req/day). Try again shortly.' };
-    }
-
-    const gq = quoteRes['Global Quote'] || {};
-    const livePrice = parseFloat(gq['05. price']);
-
-    const hasOverview = ovRes && ovRes.Symbol;
-    if ((!livePrice || isNaN(livePrice)) && !hasOverview) {
-      return { ok: false, error: `No Alpha Vantage data found for ${avSymbol}` };
-    }
-
-    const num = (val) => {
-      const parsed = parseFloat(val);
-      return !isNaN(parsed) && isFinite(parsed) ? parsed : null;
-    };
-
-    const shares = num(ovRes.SharesOutstanding);
-    const revTtm = num(ovRes.RevenueTTM);
-    const ebitda = num(ovRes.EBITDA);
-    const eps = num(ovRes.EPS);
-    const fwdPe = num(ovRes.ForwardPE);
-    const divPerShare = num(ovRes.DividendPerShare);
-    const divYieldPct = num(ovRes.DividendYield);
-
-    if (livePrice && livePrice > 0) {
-      state.price = livePrice;
-    }
-    if (ovRes.Name) {
-      state.name = ovRes.Name;
-    }
-    if (ovRes.Currency) {
-      state.reportingCurrency = ovRes.Currency.toUpperCase();
-    } else if (isCanadian) {
-      state.reportingCurrency = 'CAD';
-    }
-    if (isCanadian) {
-      state.tradingCurrency = 'CAD';
-    } else if (ovRes.Currency) {
-      state.tradingCurrency = ovRes.Currency.toUpperCase();
-    }
-
-    if (eps !== null) state.eps = eps;
-    if (fwdPe && fwdPe > 0 && state.price > 0) {
-      state.forwardEps = Number((state.price / fwdPe).toFixed(2));
-    } else if (eps !== null) {
-      state.forwardEps = eps;
-    }
-    if (divPerShare !== null) {
-      state.dividendPerShare = divPerShare;
-    } else if (divYieldPct !== null && state.price > 0) {
-      state.dividendPerShare = Number((state.price * divYieldPct).toFixed(3));
-    }
-
-    if (shares !== null && shares > 0) state.shares = shares;
-    if (ebitda !== null && ebitda > 0) state.ebitda = ebitda;
-    if (revTtm !== null && shares && shares > 0) {
-      state.revenuePerShare = Number((revTtm / shares).toFixed(2));
-    }
-
-    state.symbol = rawSymbol.trim().toUpperCase();
-    state.dataSource = 'Alpha Vantage Live';
-    persistActive();
-
-    return { ok: true, symbol: state.symbol, price: state.price };
-  } catch (err) {
-    return { ok: false, error: 'Network error contacting Alpha Vantage' };
+  if (quoteRes.Note || ovRes.Note || quoteRes.Information || ovRes.Information) {
+    throw new Error('Alpha Vantage rate limit reached (25 req/day). Try again shortly.');
   }
+
+  const gq = quoteRes['Global Quote'] || {};
+  const livePrice = parseFloat(gq['05. price']);
+  const hasOverview = Boolean(ovRes && ovRes.Symbol);
+
+  if ((!livePrice || isNaN(livePrice)) && !hasOverview) {
+    throw new Error(`No Alpha Vantage data found for ${avSymbol}`);
+  }
+
+  const num = (val) => {
+    const parsed = parseFloat(val);
+    return !isNaN(parsed) && isFinite(parsed) ? parsed : null;
+  };
+
+  const shares = num(ovRes.SharesOutstanding);
+  const revTtm = num(ovRes.RevenueTTM);
+  const ebitda = num(ovRes.EBITDA);
+  const eps = num(ovRes.EPS);
+  const fwdPe = num(ovRes.ForwardPE);
+  const divPerShare = num(ovRes.DividendPerShare);
+  const divYieldPct = num(ovRes.DividendYield);
+
+  if (livePrice && livePrice > 0) {
+    state.price = livePrice;
+  }
+  if (ovRes.Name) {
+    state.name = ovRes.Name;
+  }
+  if (ovRes.Currency) {
+    state.reportingCurrency = ovRes.Currency.toUpperCase();
+  } else if (isCanadian) {
+    state.reportingCurrency = 'CAD';
+  }
+  if (isCanadian) {
+    state.tradingCurrency = 'CAD';
+  } else if (ovRes.Currency) {
+    state.tradingCurrency = ovRes.Currency.toUpperCase();
+  }
+
+  if (eps !== null) state.eps = eps;
+  if (fwdPe && fwdPe > 0 && state.price > 0) {
+    state.forwardEps = Number((state.price / fwdPe).toFixed(2));
+  } else if (eps !== null) {
+    state.forwardEps = eps;
+  }
+  if (divPerShare !== null) {
+    state.dividendPerShare = divPerShare;
+  } else if (divYieldPct !== null && state.price > 0) {
+    state.dividendPerShare = Number((state.price * divYieldPct).toFixed(3));
+  }
+
+  if (shares !== null && shares > 0) state.shares = shares;
+  if (ebitda !== null && ebitda > 0) state.ebitda = ebitda;
+  if (revTtm !== null && shares && shares > 0) {
+    state.revenuePerShare = Number((revTtm / shares).toFixed(2));
+  }
+
+  state.symbol = rawSymbol.trim().toUpperCase();
+  state.manualMultiplesTarget = null;
+  state.dataSource = 'Alpha Vantage Live';
+  persistActive();
+
+  return {
+    symbol: state.symbol,
+    price: state.price,
+    hasOverview
+  };
 }
 
 export function parsePastedFinancialText(rawText) {

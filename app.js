@@ -103,7 +103,7 @@ export function renderAll() {
     badge.classList.toggle('negative', v.upsidePct < 0);
   }
 
-  const srcBadge = document.getElementById('hero-source-badge');
+  const srcBadge = document.getElementById('data-source-badge');
   if (srcBadge) {
     srcBadge.textContent = state.dataSource || 'Preset';
     srcBadge.classList.toggle('live', (state.dataSource || '').includes('Live'));
@@ -116,8 +116,12 @@ export function renderAll() {
   setText('val-bot-current', fmtMoney(v.price));
   setText('val-bot-intrinsic', fmtMoney(v.intrinsicValue));
 
+  const normMos = Number(state.marginOfSafety) > 1
+    ? Number(state.marginOfSafety) / 100
+    : Number(state.marginOfSafety);
+
   document.querySelectorAll('.mos-btn').forEach((btn) => {
-    btn.classList.toggle('active', Math.abs(Number(btn.dataset.mos) - Number(state.marginOfSafety)) < 0.001);
+    btn.classList.toggle('active', Math.abs(Number(btn.dataset.mos) - normMos) < 0.001);
   });
 
   setText('tri-multiples-val', fmtMoney(v.multiplesMean));
@@ -160,13 +164,13 @@ export function renderAll() {
   bindVal('inp-shares', state.shares);
 
   const hist = state.historicalMultiples || {};
-  bindVal('hist-ev-ebitda', hist.evEbitda);
-  bindVal('hist-pe', hist.pe);
-  bindVal('hist-pcf', hist.pcf);
-  bindVal('hist-ps', hist.ps);
+  bindVal('inp-hist-evebitda', hist.evEbitda);
+  bindVal('inp-hist-pe', hist.pe);
+  bindVal('inp-hist-pcf', hist.pcf);
+  bindVal('inp-hist-ps', hist.ps);
 
-  setText('fund-mcap', fmtCompact(v.marketCap));
-  setText('fund-ev', fmtCompact(v.impliedEv));
+  setText('stat-mcap', fmtCompact(v.marketCap));
+  setText('stat-ev', fmtCompact(v.impliedEv));
 
   buildRulerTicks();
   updateGaugeUI(v);
@@ -286,9 +290,11 @@ function setupListeners() {
 
   const drawer = document.getElementById('details-drawer');
   const chevron = document.getElementById('drawer-chevron');
-  document.getElementById('toggle-details-btn')?.addEventListener('click', () => {
+  const toggleBtn = document.getElementById('toggle-details-btn');
+  toggleBtn?.addEventListener('click', () => {
     if (!drawer) return;
     const isHidden = drawer.classList.toggle('hidden');
+    toggleBtn.setAttribute('aria-expanded', String(!isHidden));
     if (chevron) chevron.textContent = isHidden ? '▾' : '▴';
   });
 
@@ -449,10 +455,10 @@ function setupListeners() {
     renderAll();
   });
 
-  bindHist('hist-ev-ebitda', 'evEbitda');
-  bindHist('hist-pe', 'pe');
-  bindHist('hist-pcf', 'pcf');
-  bindHist('hist-ps', 'ps');
+  bindHist('inp-hist-evebitda', 'evEbitda');
+  bindHist('inp-hist-pe', 'pe');
+  bindHist('inp-hist-pcf', 'pcf');
+  bindHist('inp-hist-ps', 'ps');
 
   document.getElementById('refresh-fx-btn')?.addEventListener('click', async () => {
     const fx = await fetchLiveFxRate();
