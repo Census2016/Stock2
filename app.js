@@ -12,10 +12,10 @@ import {
   getApiKey,
   setApiKey,
   fetchLiveFxRate,
-  fetchFromAlphaVantage,
+  fetchFromFmp,
   parsePastedFinancialText,
   clone
-} from './data.js?v=3';
+} from './data.js?v=4';
 
 import {
   fmtMoney,
@@ -116,12 +116,12 @@ export function renderAll() {
   setText('val-bot-current', fmtMoney(v.price));
   setText('val-bot-intrinsic', fmtMoney(v.intrinsicValue));
 
-  const normMos = Number(state.marginOfSafety) > 1
+  const activeMos = Number(state.marginOfSafety) > 1
     ? Number(state.marginOfSafety) / 100
     : Number(state.marginOfSafety);
 
   document.querySelectorAll('.mos-btn').forEach((btn) => {
-    btn.classList.toggle('active', Math.abs(Number(btn.dataset.mos) - normMos) < 0.001);
+    btn.classList.toggle('active', Math.abs(Number(btn.dataset.mos) - activeMos) < 0.001);
   });
 
   setText('tri-multiples-val', fmtMoney(v.multiplesMean));
@@ -176,25 +176,27 @@ export function renderAll() {
   updateGaugeUI(v);
 }
 
-async function handleLiveFetch(rawTicker) {
+async function handleLiveFetch(rawTicker, { quoteOnly = false } = {}) {
   const ticker = (rawTicker || '').trim().toUpperCase();
   if (!ticker) {
     showToast('Enter a stock ticker (e.g. TSE:T, ENB.TO, AAPL)');
     return false;
   }
 
-  showToast(`Fetching live data for ${ticker}...`);
+  showToast(quoteOnly ? `Refreshing live quote for ${ticker}...` : `Fetching FMP data for ${ticker}...`);
   try {
-    const result = await fetchFromAlphaVantage(ticker);
+    const result = await fetchFromFmp(ticker, { quoteOnly });
     persistActive();
     renderAll();
-    const note = result.hasOverview
-      ? `Loaded live quote & fundamentals for ${result.symbol}`
-      : `Loaded live quote for ${result.symbol} (add fundamentals in drawer if needed)`;
+    const note = quoteOnly
+      ? `Updated live quote for ${result.symbol}`
+      : result.hasFundamentals
+        ? `Loaded live quote & fundamentals for ${result.symbol}`
+        : `Loaded live quote for ${result.symbol} (edit fundamentals in drawer if needed)`;
     showToast(note);
     return true;
   } catch (err) {
-    showToast(err.message || 'Live lookup failed');
+    showToast(err.message || 'FMP live lookup failed');
     return false;
   }
 }
@@ -230,7 +232,7 @@ function renderWatchlist() {
     row.querySelector('[data-refresh]').addEventListener('click', async (e) => {
       e.stopPropagation();
       setState(clone(item));
-      await handleLiveFetch(item.symbol);
+      await handleLiveFetch(item.symbol, { quoteOnly: true });
       saveToWatchlist();
       renderWatchlist();
     });
@@ -257,12 +259,14 @@ function setupListeners() {
 
   document.getElementById('refresh-live-btn')?.addEventListener('click', async () => {
     const state = getState();
-    await handleLiveFetch(state.symbol);
+    const isSameTickerLive = (state.dataSource || '').includes('FMP') || (state.dataSource || '').includes('Preset');
+    await handleLiveFetch(state.symbol, { quoteOnly: isSameTickerLive });
   });
 
   document.querySelectorAll('.mos-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      patchState({ marginOfSafety: Number(btn.dataset.mos) });
+      const raw = Number(btn.dataset.mos);
+      patchState({ marginOfSafety: raw < 1 ? Math.round(raw * 100) : raw });
       persistActive();
       renderAll();
     });
@@ -289,8 +293,8 @@ function setupListeners() {
   });
 
   const drawer = document.getElementById('details-drawer');
-  const chevron = document.getElementById('drawer-chevron');
   const toggleBtn = document.getElementById('toggle-details-btn');
+  const chevron = document.getElementById('drawer-chevron');
   toggleBtn?.addEventListener('click', () => {
     if (!drawer) return;
     const isHidden = drawer.classList.toggle('hidden');
@@ -300,7 +304,7 @@ function setupListeners() {
 
   const settingsModal = document.getElementById('settings-modal');
   const openSettings = () => {
-    const keyInp = document.getElementById('av-key-input');
+    const keyInp = document.getElementById('fmp-key-input');
     if (keyInp) keyInp.value = getApiKey();
     const tickInp = document.getElementById('quick-ticker-input');
     if (tickInp) tickInp.value = getState().symbol;
@@ -318,22 +322,22 @@ function setupListeners() {
 
   document.getElementById('quick-fetch-btn')?.addEventListener('click', async () => {
     const tick = document.getElementById('quick-ticker-input')?.value;
-    const ok = await handleLiveFetch(tick);
+    const ok = await handleLiveFetch(tick, { quoteOnly: false });
     if (ok) settingsModal?.classList.add('hidden');
   });
 
   document.getElementById('quick-ticker-input')?.addEventListener('keydown', async (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const ok = await handleLiveFetch(e.target.value);
+      const ok = await handleLiveFetch(e.target.value, { quoteOnly: false });
       if (ok) settingsModal?.classList.add('hidden');
     }
   });
 
-  document.getElementById('save-av-btn')?.addEventListener('click', () => {
-    const val = document.getElementById('av-key-input')?.value || '';
+  document.getElementById('save-fmp-btn')?.addEventListener('click', () => {
+    const val = document.getElementById('fmp-key-input')?.value || '';
     setApiKey(val);
-    showToast('Saved Alpha Vantage API Key');
+    showToast('Saved FMP API Key');
   });
 
   const pasteModal = document.getElementById('paste-modal');
@@ -471,7 +475,7 @@ function setupListeners() {
   document.getElementById('export-json-btn')?.addEventListener('click', () => {
     const payload = {
       app: 'BlueWaveValuation',
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
       watchlist: getWatchlist()
     };

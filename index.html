@@ -48,10 +48,10 @@
         <div class="ticker-row">
           <h1 id="hero-symbol" class="hero-symbol">TSE: T</h1>
           <button type="button" id="edit-symbol-btn" class="mini-edit-btn" title="Switch Ticker">Edit</button>
-          <button type="button" id="refresh-live-btn" class="mini-edit-btn" title="Fetch Live Alpha Vantage Data">↻ Live</button>
+          <button type="button" id="refresh-live-btn" class="mini-edit-btn" title="Fetch Live FMP Data">↻ Live</button>
         </div>
         <div id="hero-name" class="hero-name">TELUS Corp</div>
-        <div id="hero-metrics-line" class="hero-metrics-line">P/E 14.3 • Fwd 13.0 • Div Yield 5.1%</div>
+        <div id="hero-metrics-line" class="hero-metrics-line">P/E 16.1 • Fwd 14.1 • Div Yield 5.1%</div>
       </div>
       <div class="hero-right">
         <div class="hero-price-wrap">
@@ -121,8 +121,8 @@
       <div class="mos-bar">
         <span class="mos-label">Margin of Safety</span>
         <div class="mos-pills" role="group" aria-label="Margin of Safety">
-          <button type="button" class="mos-btn active" data-mos="0.10">10%</button>
-          <button type="button" class="mos-btn" data-mos="0.15">15%</button>
+          <button type="button" class="mos-btn" data-mos="0.10">10%</button>
+          <button type="button" class="mos-btn active" data-mos="0.15">15%</button>
           <button type="button" class="mos-btn" data-mos="0.25">25%</button>
         </div>
       </div>
@@ -140,7 +140,7 @@
           <span class="tri-badge">1</span>
           <div class="tri-heading">Multiples<br/>Mean</div>
           <div id="tri-multiples-val" class="tri-big-val">$17.65</div>
-          <div id="tri-multiples-sub" class="tri-sub">EV/EBITDA • P/E • P/CF</div>
+          <div id="tri-multiples-sub" class="tri-sub">EV/EBITDA • P/E • P/CF • P/S</div>
         </div>
 
         <!-- Engine 2: Reverse DCF -->
@@ -148,7 +148,7 @@
           <span class="tri-badge">2</span>
           <div class="tri-heading">Reverse DCF</div>
           <div class="tri-sub-label">Implied Growth</div>
-          <div id="tri-rdcf-val" class="tri-mid-val">1.8% vs 4.5% Est</div>
+          <div id="tri-rdcf-val" class="tri-mid-val">1.8% vs 5.1% Est</div>
           <div id="tri-rdcf-sub" class="tri-sub">8.5% WACC • 5Y FCF</div>
         </div>
 
@@ -157,7 +157,7 @@
           <span class="tri-badge">3</span>
           <div class="tri-heading">Yield Floor</div>
           <div id="tri-yield-val" class="tri-big-val">$11.54</div>
-          <div id="tri-yield-sub" class="tri-sub">at 6.5% Peak Yield</div>
+          <div id="tri-yield-sub" class="tri-sub">at 7.8% Peak Yield</div>
         </div>
       </div>
     </section>
@@ -176,9 +176,9 @@
         <div class="slider-box">
           <div class="slider-top">
             <span class="slider-lbl">EPS Growth (5Y)</span>
-            <span id="slider-growth-val" class="slider-num">4.5%</span>
+            <span id="slider-growth-val" class="slider-num">5.1%</span>
           </div>
-          <input type="range" id="slider-growth" class="bw-slider" min="-5" max="20" step="0.5" value="4.5" />
+          <input type="range" id="slider-growth" class="bw-slider" min="-5" max="20" step="0.5" value="5.1" />
         </div>
 
         <div class="slider-box">
@@ -311,7 +311,7 @@
         <button type="button" id="close-paste-btn" class="pill-btn">Close</button>
       </div>
       <p class="modal-desc">Copy any financial summary from Yahoo Finance, StockAnalysis, or Seeking Alpha and paste it below. Numbers are extracted automatically with zero CORS issues.</p>
-      <textarea id="paste-textarea" class="paste-area" rows="6" placeholder="Paste copied stock summary text here (e.g., Price 14.83, EPS 1.04, Forward EPS 1.14, FCF/Sh 1.12, Dividend 0.75)..."></textarea>
+      <textarea id="paste-textarea" class="paste-area" rows="6" placeholder="Paste copied stock summary text here (e.g., Price 14.83, EPS 0.92, Forward EPS 1.05, FCF/Sh 1.15, Dividend 0.75)..."></textarea>
       <div class="modal-foot">
         <button type="button" id="load-preset-telus" class="pill-btn">Preset: TSE:T</button>
         <button type="button" id="load-preset-aqn" class="pill-btn">Preset: TSE:AQN</button>
@@ -336,27 +336,27 @@
     </div>
   </div>
 
-  <!-- MODAL 3: ALPHA VANTAGE LIVE LOOKUP & SETTINGS -->
+  <!-- MODAL 3: FMP LIVE LOOKUP & SETTINGS -->
   <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
     <div class="modal-box">
       <div class="modal-head">
-        <h3 id="settings-modal-title">Alpha Vantage Live Lookup</h3>
+        <h3 id="settings-modal-title">FMP Live Lookup &amp; Settings</h3>
         <button type="button" id="close-settings-btn" class="pill-btn">Close</button>
       </div>
-      <p class="modal-desc">Enter any US or Canadian ticker (e.g. <strong>TSE:T</strong>, <strong>ENB.TO</strong>, <strong>AAPL</strong>) to fetch live quotes and company fundamentals from Alpha Vantage.</p>
+      <p class="modal-desc">Enter any US or Canadian ticker (e.g. <strong>TSE:T</strong>, <strong>ENB.TO</strong>, <strong>AAPL</strong>) to fetch live quotes and company fundamentals from Financial Modeling Prep (FMP).</p>
       <div class="input-row">
         <input type="text" id="quick-ticker-input" placeholder="e.g. TSE:T, ENB.TO, AAPL" autocapitalize="characters" />
         <button type="button" id="quick-fetch-btn" class="primary-btn">Fetch Live</button>
       </div>
       <div class="input-row" style="margin-top: 10px;">
-        <input type="text" id="av-key-input" placeholder="Alpha Vantage API Key..." />
-        <button type="button" id="save-av-btn" class="pill-btn">Save Key</button>
+        <input type="text" id="fmp-key-input" placeholder="FMP API Key..." />
+        <button type="button" id="save-fmp-btn" class="pill-btn">Save Key</button>
       </div>
     </div>
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=3"></script>
+  <script type="module" src="app.js?v=4"></script>
 </body>
 </html>
