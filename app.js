@@ -20,11 +20,12 @@ const PRESETS = {
     netDebt: 27800000000,
     shares: 1485000000,
     cashFlowPerShare: 3.10,
-    marginOfSafety: 10,
+    marginOfSafety: 15,
     scenario: 'base',
     epsGrowth5Y: 5.1,
-    terminalMultiple: 16.5,
+    terminalMultiple: 15.5,
     discountRate: 8.5,
+    manualMultiplesTarget: null,
     historicalMultiples: {
       evEbitda: 9.8,
       pe: 18.2,
@@ -60,6 +61,7 @@ const PRESETS = {
     epsGrowth5Y: 6.2,
     terminalMultiple: 16.0,
     discountRate: 8.5,
+    manualMultiplesTarget: null,
     historicalMultiples: {
       evEbitda: 15.5,
       pe: 17.2,
@@ -75,7 +77,7 @@ const PRESETS = {
   }
 };
 
-let state = JSON.parse(JSON.stringify(PRESETS['TSE:T']));
+let state = clone(PRESETS['TSE:T']);
 let watchlist = [];
 let toastTimer = null;
 
@@ -98,7 +100,7 @@ function fmtMoney(v) {
 }
 
 function fmtPct(v, showPlus = true) {
-  if (v === null || v === undefined || isNaN(v) || !isFinite(v)) return '0.00%';
+  if (v === null || v === undefined || isNaN(v) || !isFinite(v)) return '0.0%';
   const sign = v > 0 && showPlus ? '+' : '';
   return `${sign}${Number(v).toFixed(1)}%`;
 }
@@ -111,16 +113,36 @@ function fmtCompact(v) {
   return '$' + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
 }
 
+function normalizeState(raw) {
+  const base = clone(PRESETS['TSE:T']);
+  const merged = {
+    ...base,
+    ...raw,
+    historicalMultiples: {
+      ...base.historicalMultiples,
+      ...(raw?.historicalMultiples || {})
+    },
+    weights: {
+      ...base.weights,
+      ...(raw?.weights || {})
+    }
+  };
+  if (merged.marginOfSafety > 0 && merged.marginOfSafety < 1) {
+    merged.marginOfSafety = Math.round(merged.marginOfSafety * 100);
+  }
+  return merged;
+}
+
 function loadStorage() {
   try {
     const wl = localStorage.getItem(STORAGE_WATCHLIST);
-    watchlist = wl ? JSON.parse(wl) : [clone(PRESETS['TSE:T']), clone(PRESETS['TSE:AQN'])];
+    watchlist = wl ? JSON.parse(wl).map(normalizeState) : [clone(PRESETS['TSE:T']), clone(PRESETS['TSE:AQN'])];
     if (!Array.isArray(watchlist) || watchlist.length === 0) {
       watchlist = [clone(PRESETS['TSE:T']), clone(PRESETS['TSE:AQN'])];
     }
     const active = localStorage.getItem(STORAGE_ACTIVE);
     if (active) {
-      state = { ...clone(PRESETS['TSE:T']), ...JSON.parse(active) };
+      state = normalizeState(JSON.parse(active));
     } else {
       state = clone(watchlist[0]);
     }
@@ -137,7 +159,9 @@ function persistActive() {
 }
 
 function saveToWatchlist() {
-  const idx = watchlist.findIndex((item) => item.symbol.toUpperCase() === state.symbol.toUpperCase());
+  const sym = (state.symbol || 'UNKNOWN').trim().toUpperCase();
+  state.symbol = sym;
+  const idx = watchlist.findIndex((item) => item.symbol.toUpperCase() === sym);
   if (idx >= 0) {
     watchlist[idx] = clone(state);
   } else {
@@ -220,13 +244,13 @@ function computeValuation() {
   const forwardPe = fwdEps > 0 ? price / fwdEps : currentPe;
   const divYield = price > 0 ? (div / price) * 100 : 0;
 
-  // Scenario adjustments
   const scen = state.scenario || 'base';
   const growthAdj = scen === 'bear' ? -2.0 : scen === 'bull' ? 2.5 : 0;
   const multAdj = scen === 'bear' ? -2.0 : scen === 'bull' ? 2.5 : 0;
 
   const effGrowth = Math.max(-10, (Number(state.epsGrowth5Y) || 5) + growthAdj);
   const effTermMult = Math.max(6, (Number(state.terminalMultiple) || 15) + multAdj);
+  const wacc = Number(state.discountRate) || 8.5;
 
   // Engine 1: Multiples Mean
   const hist = state.historicalMultiples || {};
@@ -250,18 +274,21 @@ function computeValuation() {
     targetPsPrice * (w.ps || 0)
   ) / totalW;
 
+  if (state.manualMultiplesTarget !== null && state.manualMultiplesTarget > 0) {
+    multiplesMean = Number(state.manualMultiplesTarget);
+  }
+
   if (scen === 'bear') multiplesMean *= 0.88;
   if (scen === 'bull') multiplesMean *= 1.14;
 
   // Engine 2: Reverse DCF & Forward DCF
-  const impliedGrowth = solveReverseDcfGrowth(price, fcf > 0 ? fcf : eps * 0.85, state.discountRate, effTermMult);
-  const dcfIntrinsic = computeDcfIntrinsic(fcf > 0 ? fcf : eps * 0.85, effGrowth, state.discountRate, effTermMult);
+  const baseCashMetric = fcf > 0 ? fcf : eps * 0.85;
+  const impliedGrowth = solveReverseDcfGrowth(price, baseCashMetric, wacc, effTermMult);
+  const dcfIntrinsic = computeDcfIntrinsic(baseCashMetric, effGrowth, wacc, effTermMult);
 
-  // Forward EPS terminal value blend
   const projectedEps5Y = (fwdEps > 0 ? fwdEps : eps) * Math.pow(1 + effGrowth / 100, 4);
-  const terminalEpsPrice = (projectedEps5Y * effTermMult) / Math.pow(1 + (state.discountRate || 8.5) / 100, 5);
+  const terminalEpsPrice = (projectedEps5Y * effTermMult) / Math.pow(1 + wacc / 100, 5);
 
-  // Combined Intrinsic Value
   const validEngines = [multiplesMean, dcfIntrinsic, terminalEpsPrice].filter((x) => x > 0);
   const intrinsicValue = validEngines.length
     ? validEngines.reduce((a, b) => a + b, 0) / validEngines.length
@@ -272,7 +299,7 @@ function computeValuation() {
   const yieldFloor = div > 0 && peakYield > 0 ? div / (peakYield / 100) : intrinsicValue * 0.72;
 
   // Margin of Safety Buy Limit
-  const mos = Number(state.marginOfSafety) || 10;
+  const mos = Number(state.marginOfSafety) || 15;
   const buyLimit = intrinsicValue * (1 - mos / 100);
 
   const upsidePct = price > 0 ? ((intrinsicValue - price) / price) * 100 : 0;
@@ -286,6 +313,7 @@ function computeValuation() {
     impliedGrowth,
     effGrowth,
     effTermMult,
+    wacc,
     dcfIntrinsic,
     yieldFloor,
     peakYield,
@@ -298,11 +326,11 @@ function computeValuation() {
 }
 
 function buildRulerTicks() {
-  const ruler = document.getElementById('gauge-ruler');
+  const ruler = document.getElementById('ruler-ticks');
   if (!ruler || ruler.children.length > 0) return;
   for (let i = 0; i <= 28; i++) {
     const tick = document.createElement('span');
-    tick.className = 'gauge-tick' + (i % 4 === 0 ? ' major' : '');
+    tick.className = 'ruler-tick' + (i % 4 === 0 ? ' major' : '');
     ruler.appendChild(tick);
   }
 }
@@ -333,11 +361,11 @@ function updateGaugePositions(v) {
   setLeft('marker-intrinsic', pInt);
 
   setLeft('top-lbl-buy', pBuy, 14, 72);
-  setLeft('top-lbl-curr', pCurr, 26, 86);
+  setLeft('top-lbl-current', pCurr, 26, 86);
   setLeft('bot-lbl-floor', pFloor, 10, 32);
   setLeft('bot-lbl-buy', pBuy, 28, 56);
-  setLeft('bot-lbl-curr', pCurr, 46, 74);
-  setLeft('bot-lbl-int', pInt, 72, 90);
+  setLeft('bot-lbl-current', pCurr, 46, 74);
+  setLeft('bot-lbl-intrinsic', pInt, 72, 90);
 }
 
 function renderAll() {
@@ -346,15 +374,18 @@ function renderAll() {
   // Header
   const symEl = document.getElementById('hero-symbol');
   const nameEl = document.getElementById('hero-name');
-  const ratiosEl = document.getElementById('hero-ratios');
+  const metricsEl = document.getElementById('hero-metrics-line');
   const priceInp = document.getElementById('hero-price-input');
   const currCode = document.getElementById('hero-currency');
-  const badge = document.getElementById('hero-upside-badge');
+  const badge = document.getElementById('hero-upside-pill');
 
-  if (symEl) symEl.textContent = state.symbol.replace(':', ': ');
+  if (symEl) symEl.textContent = (state.symbol || 'TSE:T').replace(':', ': ');
   if (nameEl) nameEl.textContent = state.name || state.symbol;
-  if (ratiosEl) {
-    ratiosEl.textContent = `P/E ${v.currentPe.toFixed(1)} • Fwd ${v.forwardPe.toFixed(1)} • Div Yield ${v.divYield.toFixed(1)}%`;
+  if (metricsEl) {
+    const fxNote = state.tradingCurrency !== state.reportingCurrency
+      ? ` • ${state.reportingCurrency}->${state.tradingCurrency}`
+      : '';
+    metricsEl.textContent = `P/E ${v.currentPe.toFixed(1)} • Fwd ${v.forwardPe.toFixed(1)} • Div Yield ${v.divYield.toFixed(1)}%${fxNote}`;
   }
   if (priceInp && document.activeElement !== priceInp) {
     priceInp.value = Number(state.price).toFixed(2);
@@ -372,58 +403,61 @@ function renderAll() {
   };
 
   setText('val-top-buy', fmtMoney(v.buyLimit));
-  setText('val-top-curr', fmtMoney(v.price));
+  setText('val-top-current', fmtMoney(v.price));
   setText('val-bot-floor', fmtMoney(v.yieldFloor));
   setText('val-bot-buy', fmtMoney(v.buyLimit));
-  setText('val-bot-curr', fmtMoney(v.price));
-  setText('val-bot-int', fmtMoney(v.intrinsicValue));
+  setText('val-bot-current', fmtMoney(v.price));
+  setText('val-bot-intrinsic', fmtMoney(v.intrinsicValue));
 
-  // MoS pills
-  document.querySelectorAll('.mos-pill').forEach((btn) => {
-    btn.classList.toggle('active', Number(btn.dataset.mos) === Number(state.marginOfSafety));
+  // Margin of Safety pills (supports both 0.15 and 15 data-mos formats)
+  document.querySelectorAll('.mos-btn').forEach((btn) => {
+    const rawMos = Number(btn.dataset.mos);
+    const btnMosPct = rawMos < 1 ? Math.round(rawMos * 100) : rawMos;
+    btn.classList.toggle('active', btnMosPct === Number(state.marginOfSafety));
   });
 
   // Triangulation Cards
   setText('tri-multiples-val', fmtMoney(v.multiplesMean));
   setText('tri-rdcf-val', `${v.impliedGrowth.toFixed(1)}% vs ${v.effGrowth.toFixed(1)}% Est`);
+  setText('tri-rdcf-sub', `${v.wacc.toFixed(1)}% WACC • 5Y FCF`);
   setText('tri-yield-val', fmtMoney(v.yieldFloor));
   setText('tri-yield-sub', `at ${v.peakYield.toFixed(1)}% Peak Yield`);
 
   // Scenario pills & sliders
-  document.querySelectorAll('.scen-pill').forEach((btn) => {
+  document.querySelectorAll('.scen-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.scen === state.scenario);
   });
 
-  const gSlider = document.getElementById('slider-eps-growth');
-  const mSlider = document.getElementById('slider-term-mult');
+  const gSlider = document.getElementById('slider-growth');
+  const mSlider = document.getElementById('slider-mult');
   if (gSlider) gSlider.value = state.epsGrowth5Y;
   if (mSlider) mSlider.value = state.terminalMultiple;
-  setText('lbl-eps-growth-val', `${Number(state.epsGrowth5Y).toFixed(1)}%`);
-  setText('lbl-term-mult-val', `${Number(state.terminalMultiple).toFixed(1)}x`);
+  setText('slider-growth-val', `${Number(state.epsGrowth5Y).toFixed(1)}%`);
+  setText('slider-mult-val', `${Number(state.terminalMultiple).toFixed(1)}x`);
 
-  // Sync Fundamentals inputs
+  // Sync Fundamentals inputs inside collapsible drawer
   const bindVal = (id, val) => {
     const el = document.getElementById(id);
     if (el && document.activeElement !== el) el.value = val ?? '';
   };
 
-  bindVal('fund-symbol', state.symbol);
-  bindVal('fund-name', state.name);
-  bindVal('fund-trade-curr', state.tradingCurrency);
-  bindVal('fund-rep-curr', state.reportingCurrency);
-  bindVal('fund-fx', state.fxRate);
-  bindVal('fund-eps', state.eps);
-  bindVal('fund-fwd-eps', state.forwardEps);
-  bindVal('fund-fcf', state.fcfPerShare);
-  bindVal('fund-div', state.dividendPerShare);
-  bindVal('fund-peak-yield', state.peakYield);
-  bindVal('fund-rev', state.revenuePerShare);
-  bindVal('fund-cf', state.cashFlowPerShare);
-  bindVal('fund-ebitda', state.ebitda);
-  bindVal('fund-netdebt', state.netDebt);
-  bindVal('fund-shares', state.shares);
-  bindVal('fund-discount', state.discountRate);
-
+  bindVal('inp-symbol', state.symbol);
+  bindVal('inp-name', state.name);
+  bindVal('inp-trade-curr', state.tradingCurrency);
+  bindVal('inp-rep-curr', state.reportingCurrency);
+  bindVal('inp-fx', state.fxRate);
+  bindVal('inp-eps', state.eps);
+  bindVal('inp-fwd-eps', state.forwardEps);
+  bindVal('inp-fcf', state.fcfPerShare);
+  bindVal('inp-div', state.dividendPerShare);
+  bindVal('inp-peak-yield', state.peakYield);
+  bindVal('inp-mult-target', state.manualMultiplesTarget !== null ? state.manualMultiplesTarget : v.multiplesMean.toFixed(2));
+  bindVal('inp-wacc', state.discountRate);
+  bindVal('inp-rev', state.revenuePerShare);
+  bindVal('inp-cf', state.cashFlowPerShare);
+  bindVal('inp-ebitda', state.ebitda);
+  bindVal('inp-netdebt', state.netDebt);
+  bindVal('inp-shares', state.shares);
   bindVal('hist-ev-ebitda', state.historicalMultiples.evEbitda);
   bindVal('hist-pe', state.historicalMultiples.pe);
   bindVal('hist-pcf', state.historicalMultiples.pcf);
@@ -456,7 +490,6 @@ function parsePastedFinancialText(rawText) {
     return null;
   };
 
-  // Detect ticker symbol if present e.g. (TSE: T) or (AAPL)
   const symMatch = rawText.match(/\(([A-Z]{2,4}:\s*[A-Z0-9.-]+|[A-Z]{1,5}(?:\.TO|\.V)?)\)/);
   if (symMatch && symMatch[1]) {
     state.symbol = symMatch[1].replace(/\s+/g, '');
@@ -488,7 +521,7 @@ function parsePastedFinancialText(rawText) {
   }
 
   const div = extractNumber([
-    /(?:Forward Dividend|Dividend \(Annual\)|Annual Dividend|Dividend Rate)\s*[:	 ]+\$?([0-9]+\.[0-9]+)/i
+    /(?:Forward Dividend|Dividend \(Annual\)|Annual Dividend|Dividend Rate|Dividend)\s*[:	 ]+\$?([0-9]+\.[0-9]+)/i
   ]);
   if (div !== null) {
     state.dividendPerShare = div;
@@ -496,7 +529,7 @@ function parsePastedFinancialText(rawText) {
   }
 
   const fcf = extractNumber([
-    /(?:Free Cash Flow \/ Share|FCF \/ Share|FCF per Share)\s*[:	 ]+\$?(-?[0-9]+\.[0-9]+)/i
+    /(?:Free Cash Flow \/ Share|FCF \/ Share|FCF\/Sh|FCF per Share)\s*[:	 ]+\$?(-?[0-9]+\.[0-9]+)/i
   ]);
   if (fcf !== null) {
     state.fcfPerShare = fcf;
@@ -531,12 +564,13 @@ function parsePastedFinancialText(rawText) {
   }
 
   if (updatedFields > 0) {
+    state.manualMultiplesTarget = null;
     persistActive();
     renderAll();
-    showToast(`Parsed ${updatedFields} metrics from clipboard!`);
+    showToast(`Parsed ${updatedFields} metrics from text!`);
     return true;
   }
-  showToast('Could not detect standard labels. Try copying the Yahoo/StockAnalysis summary table.');
+  showToast('Could not detect standard labels. Try copying the Yahoo/StockAnalysis summary.');
   return false;
 }
 
@@ -551,6 +585,113 @@ async function fetchLiveFxRate() {
   return state.fxRate || 1.4240;
 }
 
+function normalizeFmpTicker(raw) {
+  let s = raw.trim().toUpperCase().replace(/\s+/g, '');
+  if (s.startsWith('TSE:')) s = s.slice(4) + '.TO';
+  else if (s.startsWith('TSX:')) s = s.slice(4) + '.TO';
+  else if (s.startsWith('CVE:')) s = s.slice(4) + '.V';
+  return s;
+}
+
+async function fetchFromFmp(rawTicker) {
+  const cleanDisplaySymbol = rawTicker.trim().toUpperCase();
+  // Check local presets or watchlist first
+  const presetMatch = Object.values(PRESETS).find(
+    (p) => p.symbol.toUpperCase() === cleanDisplaySymbol || p.symbol.replace(':', '') === cleanDisplaySymbol.replace(':', '')
+  );
+  if (presetMatch) {
+    state = clone(presetMatch);
+    persistActive();
+    renderAll();
+    showToast(`Loaded preset ${state.symbol}`);
+    return true;
+  }
+
+  const wlMatch = watchlist.find((w) => w.symbol.toUpperCase() === cleanDisplaySymbol);
+  if (wlMatch) {
+    state = clone(wlMatch);
+    persistActive();
+    renderAll();
+    showToast(`Loaded ${state.symbol} from Watchlist`);
+    return true;
+  }
+
+  const apiKey = localStorage.getItem(STORAGE_API_KEY) || '';
+  if (!apiKey) {
+    state.symbol = cleanDisplaySymbol;
+    state.name = cleanDisplaySymbol;
+    state.tradingCurrency = cleanDisplaySymbol.includes('TSE:') || cleanDisplaySymbol.endsWith('.TO') ? 'CAD' : 'USD';
+    state.reportingCurrency = state.tradingCurrency;
+    persistActive();
+    renderAll();
+    showToast(`Switched to ${state.symbol}. Add FMP API key or edit fundamentals.`);
+    return true;
+  }
+
+  const fmpSymbol = normalizeFmpTicker(cleanDisplaySymbol);
+  showToast(`Fetching ${fmpSymbol}...`);
+
+  try {
+    const [quoteRes, profileRes, ratiosRes, metricsRes] = await Promise.all([
+      fetch(`https://financialmodelingprep.com/api/v3/quote/${encodeURIComponent(fmpSymbol)}?apikey=${encodeURIComponent(apiKey)}`),
+      fetch(`https://financialmodelingprep.com/api/v3/profile/${encodeURIComponent(fmpSymbol)}?apikey=${encodeURIComponent(apiKey)}`),
+      fetch(`https://financialmodelingprep.com/api/v3/ratios-ttm/${encodeURIComponent(fmpSymbol)}?apikey=${encodeURIComponent(apiKey)}`),
+      fetch(`https://financialmodelingprep.com/api/v3/key-metrics-ttm/${encodeURIComponent(fmpSymbol)}?apikey=${encodeURIComponent(apiKey)}`)
+    ]);
+
+    const [quoteArr, profileArr, ratiosArr, metricsArr] = await Promise.all([
+      quoteRes.json(),
+      profileRes.json(),
+      ratiosRes.json(),
+      metricsRes.json()
+    ]);
+
+    const q = Array.isArray(quoteArr) ? quoteArr[0] : null;
+    const p = Array.isArray(profileArr) ? profileArr[0] : null;
+    const r = Array.isArray(ratiosArr) ? ratiosArr[0] : null;
+    const m = Array.isArray(metricsArr) ? metricsArr[0] : null;
+
+    if (!q || !q.price) {
+      showToast(`No FMP data found for ${fmpSymbol}`);
+      return false;
+    }
+
+    const isCad = fmpSymbol.endsWith('.TO') || fmpSymbol.endsWith('.V') || (p && p.currency === 'CAD');
+    state = normalizeState({
+      symbol: cleanDisplaySymbol,
+      name: (p && p.companyName) || q.name || cleanDisplaySymbol,
+      tradingCurrency: isCad ? 'CAD' : 'USD',
+      reportingCurrency: (p && p.currency) || (isCad ? 'CAD' : 'USD'),
+      fxRate: state.fxRate || 1.4240,
+      price: Number(q.price) || 0,
+      eps: Number(q.eps) || 0,
+      forwardEps: Number(q.eps) ? Number((q.eps * 1.07).toFixed(2)) : 0,
+      fcfPerShare: Number(m?.freeCashFlowPerShareTTM) || 0,
+      dividendPerShare: Number(p?.lastDiv) || Number(m?.dividendPerShareTTM) || 0,
+      peakYield: Number(m?.dividendYieldTTM) ? Number(((m.dividendYieldTTM * 100) * 1.15).toFixed(1)) : 6.0,
+      revenuePerShare: Number(m?.revenuePerShareTTM) || 0,
+      cashFlowPerShare: Number(m?.operatingCashFlowPerShareTTM) || 0,
+      ebitda: Number(q.ebitda) || 0,
+      netDebt: Number(m?.netDebtToEBITDATTM && q.ebitda ? m.netDebtToEBITDATTM * q.ebitda : 0),
+      shares: Number(q.sharesOutstanding) || 0,
+      marginOfSafety: state.marginOfSafety || 15,
+      scenario: 'base',
+      epsGrowth5Y: 6.0,
+      terminalMultiple: Number(r?.peRatioTTM) ? Math.min(24, Math.max(10, Number(r.peRatioTTM.toFixed(1)))) : 16.0,
+      discountRate: state.discountRate || 8.5,
+      manualMultiplesTarget: null
+    });
+
+    persistActive();
+    renderAll();
+    showToast(`Loaded live data for ${state.symbol}`);
+    return true;
+  } catch {
+    showToast('FMP request failed. Check API key or network.');
+    return false;
+  }
+}
+
 function setupListeners() {
   // Hero price live input
   document.getElementById('hero-price-input')?.addEventListener('input', (e) => {
@@ -562,17 +703,30 @@ function setupListeners() {
     }
   });
 
-  // Margin of Safety pills
-  document.querySelectorAll('.mos-pill').forEach((btn) => {
+  // Quick Edit symbol button in hero card
+  document.getElementById('edit-symbol-btn')?.addEventListener('click', () => {
+    const settingsModal = document.getElementById('settings-modal');
+    const tickerInp = document.getElementById('quick-ticker-input');
+    settingsModal?.classList.remove('hidden');
+    if (tickerInp) {
+      tickerInp.value = state.symbol;
+      tickerInp.focus();
+      tickerInp.select();
+    }
+  });
+
+  // Margin of Safety buttons (.mos-btn)
+  document.querySelectorAll('.mos-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.marginOfSafety = Number(btn.dataset.mos);
+      const raw = Number(btn.dataset.mos);
+      state.marginOfSafety = raw < 1 ? Math.round(raw * 100) : raw;
       persistActive();
       renderAll();
     });
   });
 
-  // Scenario pills (Bear / Base / Bull)
-  document.querySelectorAll('.scen-pill').forEach((btn) => {
+  // Scenario buttons (.scen-btn)
+  document.querySelectorAll('.scen-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.scenario = btn.dataset.scen;
       persistActive();
@@ -580,17 +734,26 @@ function setupListeners() {
     });
   });
 
-  // Interactive sliders
-  document.getElementById('slider-eps-growth')?.addEventListener('input', (e) => {
+  // Interactive sliders (#slider-growth & #slider-mult)
+  document.getElementById('slider-growth')?.addEventListener('input', (e) => {
     state.epsGrowth5Y = Number(e.target.value);
     persistActive();
     renderAll();
   });
 
-  document.getElementById('slider-term-mult')?.addEventListener('input', (e) => {
+  document.getElementById('slider-mult')?.addEventListener('input', (e) => {
     state.terminalMultiple = Number(e.target.value);
     persistActive();
     renderAll();
+  });
+
+  // Expandable Fundamentals Drawer
+  document.getElementById('toggle-details-btn')?.addEventListener('click', () => {
+    const drawer = document.getElementById('details-drawer');
+    const chev = document.getElementById('drawer-chevron');
+    if (!drawer) return;
+    const isHidden = drawer.classList.toggle('hidden');
+    if (chev) chev.textContent = isHidden ? '▾' : '▴';
   });
 
   // Paste Data Modal
@@ -613,7 +776,7 @@ function setupListeners() {
     pasteModal?.classList.add('hidden');
   });
 
-  document.getElementById('run-parse-btn')?.addEventListener('click', () => {
+  document.getElementById('parse-paste-btn')?.addEventListener('click', () => {
     if (pasteBox && pasteBox.value.trim()) {
       if (parsePastedFinancialText(pasteBox.value)) {
         pasteModal?.classList.add('hidden');
@@ -621,10 +784,26 @@ function setupListeners() {
     }
   });
 
+  document.getElementById('load-preset-telus')?.addEventListener('click', () => {
+    state = clone(PRESETS['TSE:T']);
+    persistActive();
+    renderAll();
+    pasteModal?.classList.add('hidden');
+    showToast('Loaded TSE: T (TELUS Corp)');
+  });
+
+  document.getElementById('load-preset-aqn')?.addEventListener('click', () => {
+    state = clone(PRESETS['TSE:AQN']);
+    persistActive();
+    renderAll();
+    pasteModal?.classList.add('hidden');
+    showToast('Loaded TSE: AQN');
+  });
+
   // Watchlist Modal
   const wlModal = document.getElementById('watchlist-modal');
   const renderWatchlist = () => {
-    const container = document.getElementById('watchlist-items');
+    const container = document.getElementById('watchlist-list');
     if (!container) return;
     container.innerHTML = '';
     watchlist.forEach((item, idx) => {
@@ -635,10 +814,10 @@ function setupListeners() {
           <div class="wl-sym">${item.symbol} <span class="wl-sub-name">${item.name || ''}</span></div>
           <div class="wl-meta">${fmtMoney(item.price)} ${item.tradingCurrency} • Div ${fmtMoney(item.dividendPerShare)}</div>
         </div>
-        <button type="button" class="icon-pill-btn danger-btn" data-del="${idx}">Delete</button>
+        <button type="button" class="pill-btn danger-btn" data-del="${idx}">Delete</button>
       `;
       row.querySelector('.wl-main').addEventListener('click', () => {
-        state = clone(item);
+        state = normalizeState(clone(item));
         persistActive();
         renderAll();
         wlModal?.classList.add('hidden');
@@ -668,9 +847,14 @@ function setupListeners() {
     renderWatchlist();
   });
 
-  // Fundamentals & Settings Drawer Modal
+  // Settings & Ticker Lookup Modal
   const settingsModal = document.getElementById('settings-modal');
+  const fmpKeyInput = document.getElementById('fmp-key-input');
+
   document.getElementById('open-settings-btn')?.addEventListener('click', () => {
+    if (fmpKeyInput) {
+      fmpKeyInput.value = localStorage.getItem(STORAGE_API_KEY) || '';
+    }
     settingsModal?.classList.remove('hidden');
   });
 
@@ -678,7 +862,29 @@ function setupListeners() {
     settingsModal?.classList.add('hidden');
   });
 
-  // Bind Fundamental Inputs
+  document.getElementById('save-fmp-btn')?.addEventListener('click', () => {
+    if (fmpKeyInput) {
+      localStorage.setItem(STORAGE_API_KEY, fmpKeyInput.value.trim());
+      showToast('Saved FMP API Key');
+    }
+  });
+
+  document.getElementById('quick-fetch-btn')?.addEventListener('click', async () => {
+    const inp = document.getElementById('quick-ticker-input');
+    if (inp && inp.value.trim()) {
+      const ok = await fetchFromFmp(inp.value);
+      if (ok) settingsModal?.classList.add('hidden');
+    }
+  });
+
+  document.getElementById('quick-ticker-input')?.addEventListener('keydown', async (e) => {
+    if (e.key === 'Enter' && e.target.value.trim()) {
+      const ok = await fetchFromFmp(e.target.value);
+      if (ok) settingsModal?.classList.add('hidden');
+    }
+  });
+
+  // Bind Fundamental Inputs inside drawer (#inp-*)
   const bindText = (id, key) => {
     document.getElementById(id)?.addEventListener('change', (e) => {
       state[key] = e.target.value.trim();
@@ -696,32 +902,40 @@ function setupListeners() {
   const bindHist = (id, key) => {
     document.getElementById(id)?.addEventListener('change', (e) => {
       state.historicalMultiples[key] = Number(e.target.value) || 0;
+      state.manualMultiplesTarget = null;
       persistActive();
       renderAll();
     });
   };
 
-  bindText('fund-symbol', 'symbol');
-  bindText('fund-name', 'name');
-  bindText('fund-trade-curr', 'tradingCurrency');
-  bindText('fund-rep-curr', 'reportingCurrency');
-  bindNum('fund-fx', 'fxRate');
-  bindNum('fund-eps', 'eps');
-  bindNum('fund-fwd-eps', 'forwardEps');
-  bindNum('fund-fcf', 'fcfPerShare');
-  bindNum('fund-div', 'dividendPerShare');
-  bindNum('fund-peak-yield', 'peakYield');
-  bindNum('fund-rev', 'revenuePerShare');
-  bindNum('fund-cf', 'cashFlowPerShare');
-  bindNum('fund-ebitda', 'ebitda');
-  bindNum('fund-netdebt', 'netDebt');
-  bindNum('fund-shares', 'shares');
-  bindNum('fund-discount', 'discountRate');
+  bindText('inp-symbol', 'symbol');
+  bindText('inp-name', 'name');
+  bindText('inp-trade-curr', 'tradingCurrency');
+  bindText('inp-rep-curr', 'reportingCurrency');
+  bindNum('inp-fx', 'fxRate');
+  bindNum('inp-eps', 'eps');
+  bindNum('inp-fwd-eps', 'forwardEps');
+  bindNum('inp-fcf', 'fcfPerShare');
+  bindNum('inp-div', 'dividendPerShare');
+  bindNum('inp-peak-yield', 'peakYield');
+  bindNum('inp-wacc', 'discountRate');
+  bindNum('inp-rev', 'revenuePerShare');
+  bindNum('inp-cf', 'cashFlowPerShare');
+  bindNum('inp-ebitda', 'ebitda');
+  bindNum('inp-netdebt', 'netDebt');
+  bindNum('inp-shares', 'shares');
 
   bindHist('hist-ev-ebitda', 'evEbitda');
   bindHist('hist-pe', 'pe');
   bindHist('hist-pcf', 'pcf');
   bindHist('hist-ps', 'ps');
+
+  document.getElementById('inp-mult-target')?.addEventListener('change', (e) => {
+    const val = parseFloat(e.target.value);
+    state.manualMultiplesTarget = !isNaN(val) && val > 0 ? val : null;
+    persistActive();
+    renderAll();
+  });
 
   document.getElementById('refresh-fx-btn')?.addEventListener('click', async () => {
     const fx = await fetchLiveFxRate();
@@ -729,22 +943,6 @@ function setupListeners() {
     persistActive();
     renderAll();
     showToast(`Live USD/CAD: ${fx.toFixed(4)}`);
-  });
-
-  document.getElementById('load-preset-t-btn')?.addEventListener('click', () => {
-    state = clone(PRESETS['TSE:T']);
-    persistActive();
-    renderAll();
-    settingsModal?.classList.add('hidden');
-    showToast('Loaded TSE: T (TELUS Corp)');
-  });
-
-  document.getElementById('load-preset-aqn-btn')?.addEventListener('click', () => {
-    state = clone(PRESETS['TSE:AQN']);
-    persistActive();
-    renderAll();
-    settingsModal?.classList.add('hidden');
-    showToast('Loaded TSE: AQN');
   });
 
   document.getElementById('export-json-btn')?.addEventListener('click', () => {
@@ -776,17 +974,24 @@ function setupListeners() {
       const parsed = JSON.parse(await file.text());
       const list = Array.isArray(parsed) ? parsed : parsed.watchlist;
       if (Array.isArray(list) && list.length > 0) {
-        watchlist = list;
+        watchlist = list.map(normalizeState);
         localStorage.setItem(STORAGE_WATCHLIST, JSON.stringify(watchlist));
         state = clone(watchlist[0]);
         persistActive();
         renderAll();
-        settingsModal?.classList.add('hidden');
+        wlModal?.classList.add('hidden');
         showToast(`Imported ${watchlist.length} stocks`);
       }
     } catch {
       showToast('Invalid JSON file');
     }
+  });
+
+  // Close modals when clicking backdrop
+  [pasteModal, wlModal, settingsModal].forEach((modal) => {
+    modal?.addEventListener('click', (e) => {
+      if (e.target === modal) modal.classList.add('hidden');
+    });
   });
 }
 

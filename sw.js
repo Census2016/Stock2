@@ -1,9 +1,9 @@
-const CACHE_NAME = 'bluewave-valuation-v1';
+const CACHE_NAME = 'bluewave-valuation-v2';
 const ASSETS = [
   './',
   './index.html',
-  './style.css',
-  './app.js',
+  './style.css?v=2',
+  './app.js?v=2',
   './manifest.json'
 ];
 
@@ -74,7 +74,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: false }).then((cached) => {
+    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
       if (cached) return cached;
 
       return fetch(event.request).then((networkRes) => {
