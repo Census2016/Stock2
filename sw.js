@@ -1,10 +1,10 @@
-const CACHE_NAME = 'bluewave-valuation-v4';
+const CACHE_NAME = 'bluewave-valuation-v5';
 const ASSETS = [
   './',
   './index.html',
   './style.css?v=3',
-  './app.js?v=4',
-  './data.js?v=4',
+  './app.js?v=5',
+  './data.js?v=5',
   './valuation.js?v=3',
   './manifest.json'
 ];

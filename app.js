@@ -15,7 +15,7 @@ import {
   fetchFromFmp,
   parsePastedFinancialText,
   clone
-} from './data.js?v=4';
+} from './data.js?v=5';
 
 import {
   fmtMoney,
@@ -183,7 +183,7 @@ async function handleLiveFetch(rawTicker, { quoteOnly = false } = {}) {
     return false;
   }
 
-  showToast(quoteOnly ? `Refreshing live quote for ${ticker}...` : `Fetching FMP data for ${ticker}...`);
+  showToast(quoteOnly ? `Refreshing live quote for ${ticker}...` : `Fetching live data for ${ticker}...`);
   try {
     const result = await fetchFromFmp(ticker, { quoteOnly });
     persistActive();
@@ -196,7 +196,7 @@ async function handleLiveFetch(rawTicker, { quoteOnly = false } = {}) {
     showToast(note);
     return true;
   } catch (err) {
-    showToast(err.message || 'FMP live lookup failed');
+    showToast(err.message || 'Live lookup failed');
     return false;
   }
 }
@@ -259,7 +259,7 @@ function setupListeners() {
 
   document.getElementById('refresh-live-btn')?.addEventListener('click', async () => {
     const state = getState();
-    const isSameTickerLive = (state.dataSource || '').includes('FMP') || (state.dataSource || '').includes('Preset');
+    const isSameTickerLive = (state.dataSource || '').includes('Live') || (state.dataSource || '').includes('Preset');
     await handleLiveFetch(state.symbol, { quoteOnly: isSameTickerLive });
   });
 

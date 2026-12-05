@@ -205,6 +205,7 @@ function normalizeTicker(rawSymbol) {
 async function fetchJsonWithCorsFallback(targetUrl) {
   const proxies = [
     (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+    (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`,
     (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`
   ];
 
@@ -241,9 +242,23 @@ async function fetchCanadianFromYahoo(rawSymbol, yahooSymbol, { quoteOnly = fals
   if (!isSameTicker && PRESETS[presetKey]) {
     state = clone(PRESETS[presetKey]);
   } else if (!isSameTicker) {
-    state.name = meta?.shortName || meta?.longName || yahooSymbol;
-    state.tradingCurrency = 'CAD';
-    state.reportingCurrency = 'CAD';
+    state = {
+      ...clone(PRESETS['TSE:T']),
+      symbol: cleanDisplay,
+      name: meta?.shortName || meta?.longName || yahooSymbol,
+      tradingCurrency: 'CAD',
+      reportingCurrency: 'CAD',
+      eps: 0,
+      forwardEps: 0,
+      fcfPerShare: 0,
+      dividendPerShare: 0,
+      revenuePerShare: 0,
+      cashFlowPerShare: 0,
+      ebitda: 0,
+      netDebt: 0,
+      shares: 0,
+      manualMultiplesTarget: null
+    };
   }
 
   state.symbol = cleanDisplay;
@@ -260,7 +275,7 @@ async function fetchCanadianFromYahoo(rawSymbol, yahooSymbol, { quoteOnly = fals
     const sumJson = await fetchJsonWithCorsFallback(summaryUrl);
     const res = sumJson?.quoteSummary?.result?.[0];
 
-    if (res) {
+    if (res && (res.price || res.summaryDetail || res.financialData)) {
       const sd = res.summaryDetail || {};
       const ks = res.defaultKeyStatistics || {};
       const fd = res.financialData || {};
@@ -303,7 +318,7 @@ async function fetchCanadianFromYahoo(rawSymbol, yahooSymbol, { quoteOnly = fals
         state.cashFlowPerShare = Number((ocfTotal / shares).toFixed(2));
       }
 
-      hasFundamentals = true;
+      hasFundamentals = Boolean(eps !== null || ebitda !== null || divRate !== null);
     }
   }
 

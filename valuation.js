@@ -31,8 +31,8 @@ export function getCurrencyMultiplier(state) {
 
 export function solveReverseDcfGrowth(price, fcfPerShare, discountRatePct, terminalMult) {
   if (price <= 0 || fcfPerShare <= 0) return 0;
-  const r = Math.max(0.03, (discountRatePct || 8.5) / 100);
-  const tMult = Math.max(5, terminalMult || 15);
+  const r = Math.max(0.03, (Number(discountRatePct) || 8.5) / 100);
+  const tMult = Math.max(5, Number(terminalMult) || 15);
 
   const pvAtGrowth = (g) => {
     let pv = 0;
@@ -60,9 +60,9 @@ export function solveReverseDcfGrowth(price, fcfPerShare, discountRatePct, termi
 
 export function computeDcfIntrinsic(fcfPerShare, growthPct, discountRatePct, terminalMult) {
   if (fcfPerShare <= 0) return 0;
-  const g = (growthPct || 0) / 100;
-  const r = Math.max(0.03, (discountRatePct || 8.5) / 100);
-  const tMult = Math.max(5, terminalMult || 15);
+  const g = (Number(growthPct) ?? 0) / 100;
+  const r = Math.max(0.03, (Number(discountRatePct) || 8.5) / 100);
+  const tMult = Math.max(5, Number(terminalMult) || 15);
   let pv = 0;
   let cf = fcfPerShare;
   for (let yr = 1; yr <= 5; yr++) {
@@ -95,50 +95,71 @@ export function computeValuation(state) {
   const growthAdj = scen === 'bear' ? -2.0 : scen === 'bull' ? 2.5 : 0;
   const multAdj = scen === 'bear' ? -2.0 : scen === 'bull' ? 2.5 : 0;
 
-  const effGrowth = Math.max(-10, (Number(state.epsGrowth5Y) || 5) + growthAdj);
+  const rawGrowth = state.epsGrowth5Y !== undefined && state.epsGrowth5Y !== null
+    ? Number(state.epsGrowth5Y)
+    : 5;
+  const effGrowth = Math.max(-10, (isNaN(rawGrowth) ? 5 : rawGrowth) + growthAdj);
   const effTermMult = Math.max(6, (Number(state.terminalMultiple) || 15) + multAdj);
+  const discountRate = Math.max(0.03, (Number(state.discountRate) || 8.5) / 100);
 
-  // Engine 1: Multiples Mean
+  // Engine 1: Multiples Mean (only weight metrics with valid positive fundamentals)
   const hist = state.historicalMultiples || {};
   const w = state.weights || { evEbitda: 35, pe: 30, pcf: 25, ps: 10 };
-  const totalW = (w.evEbitda || 0) + (w.pe || 0) + (w.pcf || 0) + (w.ps || 0) || 100;
 
-  const targetPePrice = eps > 0 ? eps * (hist.pe || effTermMult) : price;
-  const targetPcfPrice = cf > 0 ? cf * (hist.pcf || 8) : price;
-  const targetPsPrice = rev > 0 ? rev * (hist.ps || 1.8) : price;
-  let targetEvPrice = price;
+  const components = [];
   if (ebitda > 0 && shares > 0) {
-    const targetEv = ebitda * (hist.evEbitda || 10);
+    const targetEv = ebitda * (Number(hist.evEbitda) || 10);
     const targetMcap = Math.max(0, targetEv - netDebt);
-    targetEvPrice = targetMcap / shares;
+    components.push({ val: targetMcap / shares, weight: Number(w.evEbitda) || 0 });
+  }
+  if (eps > 0) {
+    components.push({ val: eps * (Number(hist.pe) || effTermMult), weight: Number(w.pe) || 0 });
+  }
+  if (cf > 0) {
+    components.push({ val: cf * (Number(hist.pcf) || 8), weight: Number(w.pcf) || 0 });
+  }
+  if (rev > 0) {
+    components.push({ val: rev * (Number(hist.ps) || 1.8), weight: Number(w.ps) || 0 });
   }
 
-  let multiplesMean = (
-    targetEvPrice * (w.evEbitda || 0) +
-    targetPePrice * (w.pe || 0) +
-    targetPcfPrice * (w.pcf || 0) +
-    targetPsPrice * (w.ps || 0)
-  ) / totalW;
+  const activeWeightSum = components.reduce((sum, item) => sum + item.weight, 0);
+  const hasValidMultiples = components.length > 0 && activeWeightSum > 0;
 
-  if (state.manualMultiplesTarget && Number(state.manualMultiplesTarget) > 0) {
+  let multiplesMean = hasValidMultiples
+    ? components.reduce((sum, item) => sum + item.val * item.weight, 0) / activeWeightSum
+    : price;
+
+  const hasManualOverride = state.manualMultiplesTarget !== null &&
+    state.manualMultiplesTarget !== undefined &&
+    Number(state.manualMultiplesTarget) > 0;
+
+  if (hasManualOverride) {
     multiplesMean = Number(state.manualMultiplesTarget);
   }
 
-  if (scen === 'bear') multiplesMean *= 0.88;
-  if (scen === 'bull') multiplesMean *= 1.14;
+  if (hasValidMultiples || hasManualOverride) {
+    if (scen === 'bear') multiplesMean *= 0.88;
+    if (scen === 'bull') multiplesMean *= 1.14;
+  }
 
   // Engine 2: Reverse DCF & Forward DCF
-  const baseFcf = fcf > 0 ? fcf : Math.max(0.01, eps * 0.85);
+  const baseFcf = fcf > 0 ? fcf : (eps > 0 ? eps * 0.85 : 0);
   const impliedGrowth = solveReverseDcfGrowth(price, baseFcf, state.discountRate, effTermMult);
   const dcfIntrinsic = computeDcfIntrinsic(baseFcf, effGrowth, state.discountRate, effTermMult);
 
   // Forward EPS terminal value blend
-  const projectedEps5Y = (fwdEps > 0 ? fwdEps : eps) * Math.pow(1 + effGrowth / 100, 4);
+  const baseEps = fwdEps > 0 ? fwdEps : eps;
+  const projectedEps5Y = baseEps > 0 ? baseEps * Math.pow(1 + effGrowth / 100, 4) : 0;
   const terminalEpsPrice = projectedEps5Y > 0
-    ? (projectedEps5Y * effTermMult) / Math.pow(1 + (state.discountRate || 8.5) / 100, 5)
+    ? (projectedEps5Y * effTermMult) / Math.pow(1 + discountRate, 5)
     : 0;
 
-  const validEngines = [multiplesMean, dcfIntrinsic, terminalEpsPrice].filter((x) => x > 0);
+  const validEngines = [
+    (hasValidMultiples || hasManualOverride) ? multiplesMean : 0,
+    dcfIntrinsic,
+    terminalEpsPrice
+  ].filter((x) => x > 0);
+
   const intrinsicValue = validEngines.length
     ? validEngines.reduce((a, b) => a + b, 0) / validEngines.length
     : price;
