@@ -1,9 +1,9 @@
-// data.js - State, Storage, Presets & Alpha Vantage Live Lookup
+// data.js - State, Storage, Presets & Financial Modeling Prep (FMP) Live Lookup
 
-export const STORAGE_WATCHLIST = 'bw_tri_watchlist_v3';
-export const STORAGE_ACTIVE = 'bw_tri_active_v3';
-export const STORAGE_AV_KEY = 'bw_tri_av_key_v1';
-export const DEFAULT_AV_KEY = '8AHQR6ZA0646L3F9';
+export const STORAGE_WATCHLIST = 'bw_tri_watchlist_v4';
+export const STORAGE_ACTIVE = 'bw_tri_active_v4';
+export const STORAGE_FMP_KEY = 'bw_tri_fmp_key_v1';
+export const DEFAULT_FMP_KEY = 'K8Mt6D5GMju7ewmwKBMC9Wj7LjmtORxi';
 
 export const PRESETS = {
   'TSE:T': {
@@ -106,15 +106,15 @@ export function getWatchlist() {
 }
 
 export function getApiKey() {
-  return localStorage.getItem(STORAGE_AV_KEY) || DEFAULT_AV_KEY;
+  return localStorage.getItem(STORAGE_FMP_KEY) || DEFAULT_FMP_KEY;
 }
 
 export function setApiKey(key) {
   const clean = (key || '').trim();
   if (clean) {
-    localStorage.setItem(STORAGE_AV_KEY, clean);
+    localStorage.setItem(STORAGE_FMP_KEY, clean);
   } else {
-    localStorage.removeItem(STORAGE_AV_KEY);
+    localStorage.removeItem(STORAGE_FMP_KEY);
   }
 }
 
@@ -179,114 +179,180 @@ export async function fetchLiveFxRate() {
   return state.fxRate || 1.4150;
 }
 
-function normalizeTickerForAlphaVantage(rawSymbol) {
+function normalizeTickerForFmp(rawSymbol) {
   let sym = rawSymbol.trim().toUpperCase();
   let isCanadian = false;
 
   if (sym.startsWith('TSE:') || sym.startsWith('TSX:')) {
-    sym = sym.replace(/^(TSE:|TSX:)/, '') + '.TRT';
+    sym = sym.replace(/^(TSE:|TSX:)/, '') + '.TO';
     isCanadian = true;
   } else if (sym.startsWith('CVE:') || sym.startsWith('TSXV:')) {
-    sym = sym.replace(/^(CVE:|TSXV:)/, '') + '.TRV';
+    sym = sym.replace(/^(CVE:|TSXV:)/, '') + '.V';
     isCanadian = true;
-  } else if (sym.endsWith('.TO')) {
-    sym = sym.replace(/\.TO$/, '.TRT');
+  } else if (sym.endsWith('.TRT')) {
+    sym = sym.replace(/\.TRT$/, '.TO');
     isCanadian = true;
-  } else if (sym.endsWith('.V')) {
-    sym = sym.replace(/\.V$/, '.TRV');
+  } else if (sym.endsWith('.TRV')) {
+    sym = sym.replace(/\.TRV$/, '.V');
     isCanadian = true;
-  } else if (sym.endsWith('.TRT') || sym.endsWith('.TRV')) {
+  } else if (sym.endsWith('.TO') || sym.endsWith('.V')) {
     isCanadian = true;
   }
 
-  return { avSymbol: sym, isCanadian };
+  return { fmpSymbol: sym, isCanadian };
 }
 
-export async function fetchFromAlphaVantage(rawSymbol) {
+function firstItem(payload) {
+  if (Array.isArray(payload) && payload.length > 0) return payload[0];
+  if (payload && typeof payload === 'object' && !payload['Error Message']) return payload;
+  return null;
+}
+
+function numVal(...candidates) {
+  for (const val of candidates) {
+    if (val === null || val === undefined || val === '') continue;
+    const parsed = Number(val);
+    if (!isNaN(parsed) && isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+export async function fetchFromFmp(rawSymbol, { quoteOnly = false } = {}) {
   const apiKey = getApiKey();
   if (!apiKey) {
-    throw new Error('Missing Alpha Vantage API Key');
+    throw new Error('Missing FMP API Key');
   }
 
-  const { avSymbol, isCanadian } = normalizeTickerForAlphaVantage(rawSymbol);
+  const { fmpSymbol, isCanadian } = normalizeTickerForFmp(rawSymbol);
+  const encSym = encodeURIComponent(fmpSymbol);
+  const encKey = encodeURIComponent(apiKey);
+  const base = 'https://financialmodelingprep.com/stable';
 
-  const quoteUrl = `https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${encodeURIComponent(avSymbol)}&apikey=${encodeURIComponent(apiKey)}`;
-  const overviewUrl = `https://www.alphavantage.co/query?function=OVERVIEW&symbol=${encodeURIComponent(avSymbol)}&apikey=${encodeURIComponent(apiKey)}`;
+  const quoteUrl = `${base}/quote?symbol=${encSym}&apikey=${encKey}`;
 
-  const [quoteRes, ovRes] = await Promise.all([
-    fetch(quoteUrl).then((r) => r.json()).catch(() => ({})),
-    fetch(overviewUrl).then((r) => r.json()).catch(() => ({}))
+  if (quoteOnly) {
+    const qRaw = await fetch(quoteUrl).then((r) => r.json());
+    if (qRaw && qRaw['Error Message']) {
+      throw new Error(qRaw['Error Message']);
+    }
+    const q = firstItem(qRaw);
+    if (!q || !numVal(q.price)) {
+      throw new Error(`No live FMP quote found for ${fmpSymbol}`);
+    }
+    state.price = numVal(q.price);
+    if (q.name && !state.name) state.name = q.name;
+    state.dataSource = 'FMP Live';
+    persistActive();
+    return {
+      symbol: state.symbol,
+      price: state.price,
+      hasFundamentals: true
+    };
+  }
+
+  const profileUrl = `${base}/profile?symbol=${encSym}&apikey=${encKey}`;
+  const metricsUrl = `${base}/key-metrics-ttm?symbol=${encSym}&apikey=${encKey}`;
+  const ratiosUrl = `${base}/ratios-ttm?symbol=${encSym}&apikey=${encKey}`;
+
+  const [qRaw, pRaw, mRaw, rRaw] = await Promise.all([
+    fetch(quoteUrl).then((r) => r.json()).catch(() => null),
+    fetch(profileUrl).then((r) => r.json()).catch(() => null),
+    fetch(metricsUrl).then((r) => r.json()).catch(() => null),
+    fetch(ratiosUrl).then((r) => r.json()).catch(() => null)
   ]);
 
-  if (quoteRes.Note || ovRes.Note || quoteRes.Information || ovRes.Information) {
-    throw new Error('Alpha Vantage rate limit reached (25 req/day). Try again shortly.');
+  const errMsg = [qRaw, pRaw, mRaw, rRaw].find((x) => x && x['Error Message'])?.['Error Message'];
+  if (errMsg) {
+    throw new Error(errMsg);
   }
 
-  const gq = quoteRes['Global Quote'] || {};
-  const livePrice = parseFloat(gq['05. price']);
-  const hasOverview = Boolean(ovRes && ovRes.Symbol);
+  const q = firstItem(qRaw);
+  const p = firstItem(pRaw);
+  const m = firstItem(mRaw);
+  const r = firstItem(rRaw);
 
-  if ((!livePrice || isNaN(livePrice)) && !hasOverview) {
-    throw new Error(`No Alpha Vantage data found for ${avSymbol}`);
+  const livePrice = numVal(q?.price, p?.price);
+  const hasFundamentals = Boolean(p || m || r);
+
+  if (!livePrice && !hasFundamentals) {
+    throw new Error(`No FMP data found for ${fmpSymbol}`);
   }
-
-  const num = (val) => {
-    const parsed = parseFloat(val);
-    return !isNaN(parsed) && isFinite(parsed) ? parsed : null;
-  };
-
-  const shares = num(ovRes.SharesOutstanding);
-  const revTtm = num(ovRes.RevenueTTM);
-  const ebitda = num(ovRes.EBITDA);
-  const eps = num(ovRes.EPS);
-  const fwdPe = num(ovRes.ForwardPE);
-  const divPerShare = num(ovRes.DividendPerShare);
-  const divYieldPct = num(ovRes.DividendYield);
 
   if (livePrice && livePrice > 0) {
     state.price = livePrice;
   }
-  if (ovRes.Name) {
-    state.name = ovRes.Name;
-  }
-  if (ovRes.Currency) {
-    state.reportingCurrency = ovRes.Currency.toUpperCase();
-  } else if (isCanadian) {
-    state.reportingCurrency = 'CAD';
-  }
-  if (isCanadian) {
-    state.tradingCurrency = 'CAD';
-  } else if (ovRes.Currency) {
-    state.tradingCurrency = ovRes.Currency.toUpperCase();
+
+  const companyName = p?.companyName || q?.name;
+  if (companyName) {
+    state.name = companyName;
   }
 
-  if (eps !== null) state.eps = eps;
-  if (fwdPe && fwdPe > 0 && state.price > 0) {
-    state.forwardEps = Number((state.price / fwdPe).toFixed(2));
-  } else if (eps !== null) {
-    state.forwardEps = eps;
+  const repCurr = (p?.currency || q?.currency || (isCanadian ? 'CAD' : 'USD')).toUpperCase();
+  state.reportingCurrency = repCurr;
+  state.tradingCurrency = isCanadian ? 'CAD' : repCurr;
+
+  const marketCap = numVal(q?.marketCap, p?.mktCap, p?.marketCap, m?.marketCapTTM, m?.marketCap);
+  let shares = numVal(q?.sharesOutstanding, p?.sharesOutstanding);
+  if ((!shares || shares <= 0) && marketCap && state.price > 0) {
+    shares = Math.round(marketCap / state.price);
+  }
+  if (shares && shares > 0) {
+    state.shares = shares;
+  }
+
+  const peRatio = numVal(q?.pe, r?.priceToEarningsRatioTTM, r?.peRatioTTM);
+  let eps = numVal(q?.eps, p?.eps, r?.netIncomePerShareTTM, m?.netIncomePerShareTTM);
+  if ((eps === null || eps === 0) && peRatio && peRatio > 0 && state.price > 0) {
+    eps = Number((state.price / peRatio).toFixed(2));
+  }
+  if (eps !== null) {
+    state.eps = Number(eps.toFixed(2));
+    state.forwardEps = Number((eps * 1.08).toFixed(2));
+  }
+
+  const fcfPerShare = numVal(r?.freeCashFlowPerShareTTM, m?.freeCashFlowPerShareTTM);
+  if (fcfPerShare !== null) {
+    state.fcfPerShare = Number(fcfPerShare.toFixed(2));
+  }
+
+  const cfPerShare = numVal(r?.operatingCashFlowPerShareTTM, m?.operatingCashFlowPerShareTTM);
+  if (cfPerShare !== null) {
+    state.cashFlowPerShare = Number(cfPerShare.toFixed(2));
+  }
+
+  const revPerShare = numVal(r?.revenuePerShareTTM, m?.revenuePerShareTTM);
+  if (revPerShare !== null) {
+    state.revenuePerShare = Number(revPerShare.toFixed(2));
+  }
+
+  const divYieldRaw = numVal(r?.dividendYieldTTM, m?.dividendYieldTTM);
+  let divPerShare = numVal(p?.lastDiv, p?.lastDividend, r?.dividendPerShareTTM, m?.dividendPerShareTTM);
+  if ((divPerShare === null || divPerShare === 0) && divYieldRaw && divYieldRaw > 0 && state.price > 0) {
+    const yieldDec = divYieldRaw > 1 ? divYieldRaw / 100 : divYieldRaw;
+    divPerShare = Number((state.price * yieldDec).toFixed(3));
   }
   if (divPerShare !== null) {
     state.dividendPerShare = divPerShare;
-  } else if (divYieldPct !== null && state.price > 0) {
-    state.dividendPerShare = Number((state.price * divYieldPct).toFixed(3));
   }
 
-  if (shares !== null && shares > 0) state.shares = shares;
-  if (ebitda !== null && ebitda > 0) state.ebitda = ebitda;
-  if (revTtm !== null && shares && shares > 0) {
-    state.revenuePerShare = Number((revTtm / shares).toFixed(2));
+  const ev = numVal(m?.enterpriseValueTTM, m?.enterpriseValue);
+  const evToEbitda = numVal(m?.evToEBITDATTM, m?.enterpriseValueOverEBITDATTM, r?.enterpriseValueMultipleTTM);
+  if (ev && marketCap) {
+    state.netDebt = Math.round(ev - marketCap);
+  }
+  if (ev && evToEbitda && evToEbitda > 0) {
+    state.ebitda = Math.round(ev / evToEbitda);
   }
 
   state.symbol = rawSymbol.trim().toUpperCase();
   state.manualMultiplesTarget = null;
-  state.dataSource = 'Alpha Vantage Live';
+  state.dataSource = 'FMP Live';
   persistActive();
 
   return {
     symbol: state.symbol,
     price: state.price,
-    hasOverview
+    hasFundamentals
   };
 }
 
